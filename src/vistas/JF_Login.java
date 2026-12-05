@@ -1,9 +1,15 @@
 package vistas;
 
+import conexion.Conexion2;
+import javax.swing.JOptionPane;
+
 /**
  * Ventana de acceso: valida usuario y contraseña en MySQL y abre el menú según el rol guardado en la BD.
  */
 public class JF_Login extends javax.swing.JFrame {
+
+    /** Conexión a la base de datos (clase Conexion2 del profe, ahora en el paquete conexion). */
+    private Conexion2 cnx;
 
     // ---- Datos de conexión a MySQL (ajustar al nombre real de la base) ----
     private static final String URL_BD = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
@@ -11,7 +17,7 @@ public class JF_Login extends javax.swing.JFrame {
     private static final String CLAVE_BD = "";
 
     /** Usuario que inició sesión; los demás JFrames lo usan para filtrar (ej. el paciente solo ve lo suyo). */
-    public static int idUsuarioActual;
+    public static String idUsuarioActual;
     public static String nombreUsuarioActual;
     public static String rolActual;
 
@@ -19,7 +25,16 @@ public class JF_Login extends javax.swing.JFrame {
      * Creates new form JF_Login
      */
     public JF_Login() {
+        
         initComponents();
+        
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 1) {
+            JOptionPane.showMessageDialog(this, "Conexión exitosa");
+        } else {
+            javax.swing.JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+            
+        }
     }
 
     /**
@@ -179,7 +194,7 @@ public class JF_Login extends javax.swing.JFrame {
             ps.setString(2, contrasena);
             try (java.sql.ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    idUsuarioActual = rs.getInt("id_usuario");
+                    idUsuarioActual = rs.getString("id_usuario");
                     nombreUsuarioActual = rs.getString("nombre");
                     rolActual = rs.getString("rol");
                     return rolActual;

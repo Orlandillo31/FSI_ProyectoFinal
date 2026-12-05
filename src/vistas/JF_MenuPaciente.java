@@ -38,24 +38,22 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
         pnlFondo.setBackground(new java.awt.Color(231, 225, 238));
         pnlFondo.setPreferredSize(new java.awt.Dimension(860, 560));
         pnlFondo.setLayout(null);
-
         pnlEncabezado.setBackground(new java.awt.Color(69, 39, 105));
         pnlEncabezado.setLayout(null);
-
-        lblTitulo.setFont(new java.awt.Font("Segoe UI", 1, 26)); // NOI18N
+        lblTitulo.setFont(new java.awt.Font("Segoe UI", 1, 26));
         lblTitulo.setForeground(new java.awt.Color(255, 255, 255));
         lblTitulo.setText("Menú Paciente");
+
         pnlEncabezado.add(lblTitulo);
         lblTitulo.setBounds(30, 14, 550, 35);
-
-        lblSubtitulo.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        lblSubtitulo.setFont(new java.awt.Font("Segoe UI", 0, 13));
         lblSubtitulo.setForeground(new java.awt.Color(206, 190, 227));
         lblSubtitulo.setText("Bienvenido(a) a NutriVida. Selecciona un módulo para comenzar.");
+
         pnlEncabezado.add(lblSubtitulo);
         lblSubtitulo.setBounds(30, 52, 550, 20);
-
         btnCerrarSesion.setBackground(new java.awt.Color(255, 255, 255));
-        btnCerrarSesion.setFont(new java.awt.Font("Segoe UI", 1, 13)); // NOI18N
+        btnCerrarSesion.setFont(new java.awt.Font("Segoe UI", 1, 13));
         btnCerrarSesion.setForeground(new java.awt.Color(198, 40, 40));
         btnCerrarSesion.setText("Cerrar sesión");
         btnCerrarSesion.setFocusPainted(false);
@@ -64,14 +62,14 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
                 btnCerrarSesionActionPerformed(evt);
             }
         });
+
         pnlEncabezado.add(btnCerrarSesion);
         btnCerrarSesion.setBounds(685, 28, 145, 34);
 
         pnlFondo.add(pnlEncabezado);
         pnlEncabezado.setBounds(0, 0, 860, 90);
-
         btnMiPerfil.setBackground(new java.awt.Color(255, 255, 255));
-        btnMiPerfil.setFont(new java.awt.Font("Segoe UI", 1, 15)); // NOI18N
+        btnMiPerfil.setFont(new java.awt.Font("Segoe UI", 1, 15));
         btnMiPerfil.setForeground(new java.awt.Color(42, 22, 66));
         btnMiPerfil.setText("<html><center><span style=\"font-size:15px\">Mi perfil</span><br><span style=\"font-size:10px; color:#757575\">Mis datos y fotografía</span></center></html>");
         btnMiPerfil.setFocusPainted(false);
@@ -80,11 +78,11 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
                 btnMiPerfilActionPerformed(evt);
             }
         });
+
         pnlFondo.add(btnMiPerfil);
         btnMiPerfil.setBounds(40, 245, 180, 120);
-
         btnMisCitas.setBackground(new java.awt.Color(255, 255, 255));
-        btnMisCitas.setFont(new java.awt.Font("Segoe UI", 1, 15)); // NOI18N
+        btnMisCitas.setFont(new java.awt.Font("Segoe UI", 1, 15));
         btnMisCitas.setForeground(new java.awt.Color(42, 22, 66));
         btnMisCitas.setText("<html><center><span style=\"font-size:15px\">Mis citas</span><br><span style=\"font-size:10px; color:#757575\">Agendar y consultar</span></center></html>");
         btnMisCitas.setFocusPainted(false);
@@ -93,11 +91,11 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
                 btnMisCitasActionPerformed(evt);
             }
         });
+
         pnlFondo.add(btnMisCitas);
         btnMisCitas.setBounds(240, 245, 180, 120);
-
         btnMiProgreso.setBackground(new java.awt.Color(255, 255, 255));
-        btnMiProgreso.setFont(new java.awt.Font("Segoe UI", 1, 15)); // NOI18N
+        btnMiProgreso.setFont(new java.awt.Font("Segoe UI", 1, 15));
         btnMiProgreso.setForeground(new java.awt.Color(42, 22, 66));
         btnMiProgreso.setText("<html><center><span style=\"font-size:15px\">Mi progreso</span><br><span style=\"font-size:10px; color:#757575\">Peso, IMC y medidas</span></center></html>");
         btnMiProgreso.setFocusPainted(false);
@@ -106,11 +104,11 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
                 btnMiProgresoActionPerformed(evt);
             }
         });
+
         pnlFondo.add(btnMiProgreso);
         btnMiProgreso.setBounds(440, 245, 180, 120);
-
         btnMiPlan.setBackground(new java.awt.Color(255, 255, 255));
-        btnMiPlan.setFont(new java.awt.Font("Segoe UI", 1, 15)); // NOI18N
+        btnMiPlan.setFont(new java.awt.Font("Segoe UI", 1, 15));
         btnMiPlan.setForeground(new java.awt.Color(42, 22, 66));
         btnMiPlan.setText("<html><center><span style=\"font-size:15px\">Mi plan</span><br><span style=\"font-size:10px; color:#757575\">Mi plan alimenticio</span></center></html>");
         btnMiPlan.setFocusPainted(false);
@@ -119,6 +117,7 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
                 btnMiPlanActionPerformed(evt);
             }
         });
+
         pnlFondo.add(btnMiPlan);
         btnMiPlan.setBounds(640, 245, 180, 120);
 
@@ -133,17 +132,21 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
         this.dispose();
     }//GEN-LAST:event_btnCerrarSesionActionPerformed
 
-    private void btnPacientesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnPacientesActionPerformed
+    private void btnMiPerfilActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiPerfilActionPerformed
         new JF_Pacientes().setVisible(true);
-    }//GEN-LAST:event_btnPacientesActionPerformed
+    }//GEN-LAST:event_btnMiPerfilActionPerformed
 
-    private void btnCitasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnCitasActionPerformed
+    private void btnMisCitasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMisCitasActionPerformed
         new JF_Citas().setVisible(true);
-    }//GEN-LAST:event_btnCitasActionPerformed
+    }//GEN-LAST:event_btnMisCitasActionPerformed
 
-    private void btnReportesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnReportesActionPerformed
-        new JF_Reportes().setVisible(true);
-    }//GEN-LAST:event_btnReportesActionPerformed
+    private void btnMiProgresoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiProgresoActionPerformed
+        new JF_Consultas().setVisible(true);
+    }//GEN-LAST:event_btnMiProgresoActionPerformed
+
+    private void btnMiPlanActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiPlanActionPerformed
+        new JF_Planes().setVisible(true);
+    }//GEN-LAST:event_btnMiPlanActionPerformed
 
     /**
      * @param args the command line arguments
