@@ -188,11 +188,11 @@ public class JF_MenuAdministrador extends javax.swing.JFrame {
     }//GEN-LAST:event_btnUsuariosActionPerformed
 
     private void btnPacientesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnPacientesActionPerformed
-        new JF_Pacientes().setVisible(true);
+        new JF_Pacientes("Administrador", "").setVisible(true);
     }//GEN-LAST:event_btnPacientesActionPerformed
 
     private void btnCitasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnCitasActionPerformed
-        new JF_Citas().setVisible(true);
+        new JF_Citas("Administrador", "").setVisible(true);
     }//GEN-LAST:event_btnCitasActionPerformed
 
     private void btnConsultasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnConsultasActionPerformed

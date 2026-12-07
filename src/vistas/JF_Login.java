@@ -3,10 +3,8 @@ package vistas;
 import conexion.Conexion2;
 import javax.swing.JOptionPane;
 
-
 public class JF_Login extends javax.swing.JFrame {
 
-    
     private Conexion2 cnx;
 
     // Datos del usuario que inició sesión (las demás ventanas los pueden usar)
@@ -14,18 +12,16 @@ public class JF_Login extends javax.swing.JFrame {
     public static String nombreUsuarioActual;
     public static String rolActual;
 
-   
     public JF_Login() {
-        
+
         initComponents();
-        
+
         cnx = new Conexion2();
         if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
             JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
         }
     }
 
-    
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -157,11 +153,10 @@ public class JF_Login extends javax.swing.JFrame {
         nombreUsuarioActual = cnx.buscarDato("usuarios", "nombre", "usuario", usuario);
         rolActual = rol;
 
-        
         if (rol.equals("Administrador")) {// Abrir el menú según el rol
             new JF_MenuAdministrador().setVisible(true);
         } else if (rol.equals("Paciente")) {
-            new JF_MenuPaciente().setVisible(true);
+            new JF_MenuPaciente(idUsuarioActual).setVisible(true);
         } else {
             new JF_MenuNutriologo().setVisible(true);
         }

@@ -8,8 +8,12 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
     /**
      * Creates new form JF_MenuPaciente
      */
-    public JF_MenuPaciente() {
+    
+    private String idPaciente = "";
+    
+    public JF_MenuPaciente(String idPaciente) {
         initComponents();
+        this.idPaciente = idPaciente;
     }
 
     /**
@@ -134,11 +138,11 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
     }//GEN-LAST:event_btnCerrarSesionActionPerformed
 
     private void btnMiPerfilActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiPerfilActionPerformed
-        new JF_Pacientes().setVisible(true);
+        new JF_Pacientes("Paciente", idPaciente).setVisible(true);
     }//GEN-LAST:event_btnMiPerfilActionPerformed
 
     private void btnMisCitasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMisCitasActionPerformed
-        new JF_Citas().setVisible(true);
+        new JF_Citas("Paciente", idPaciente).setVisible(true);
     }//GEN-LAST:event_btnMisCitasActionPerformed
 
     private void btnMiProgresoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiProgresoActionPerformed
@@ -170,7 +174,7 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
         /* Create and display the form */
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                new JF_MenuPaciente().setVisible(true);
+                new JF_MenuPaciente("").setVisible(true);
             }
         });
     }

@@ -20,16 +20,44 @@ public class JF_Pacientes extends javax.swing.JFrame {
     private Conexion2 cnx;
     private boolean fotoQuitada = false;
     private String numeroConsecutivo = "001";
+    private String rolUsuario = "";
+    private String idPacienteSesion = "";
     
-    public JF_Pacientes() {
+    public JF_Pacientes(String rol, String idPaciente) {
         initComponents();
-        
+        this.rolUsuario = rol;
+        this.idPacienteSesion = idPaciente;
+
         cnx = new Conexion2();
         if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
             JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
         }
         cargarTabla("");
-        nuevoRegistro();
+
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            configurarModoPaciente();
+        } else {
+            nuevoRegistro();
+        }
+    }
+
+    public void configurarModoPaciente() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            lblTitulo.setText("Mi perfil");
+            lblSubtitulo.setText("Consulta y actualiza tu información personal");
+            btnNuevo.setEnabled(false);
+            btnGuardar.setEnabled(false);
+            btnEliminar.setEnabled(false);
+            btnLimpiar.setEnabled(false);
+            txtBuscar.setEnabled(false);
+            btnBuscar.setEnabled(false);
+
+            // Selecciona automáticamente su propia fila para llenar el formulario
+            if (tblTabla.getRowCount() > 0) {
+                tblTabla.setRowSelectionInterval(0, 0);
+                seleccionarFila();
+            }
+        }
     }
     
     // Consulta a la BD qué número consecutivo sigue (ej. "016")
@@ -79,13 +107,17 @@ public class JF_Pacientes extends javax.swing.JFrame {
                 + "CONCAT(ap_paterno, ' ', IFNULL(ap_materno, '')) AS Apellidos, "
                 + "sexo AS Sexo, fecha_nacimiento AS `Fecha nac.`, "
                 + "telefono AS Teléfono, correo AS Correo "
-                + "FROM pacientes ";
+                + "FROM pacientes WHERE 1=1 ";
+
+        if (rolUsuario.equalsIgnoreCase("Paciente") && !idPacienteSesion.equals("")) {
+            sql = sql + "AND id_paciente = '" + idPacienteSesion + "' ";
+        }
 
         if (!buscar.equals("")) {
-            sql = sql + "WHERE nombre LIKE '%" + buscar + "%' "
+            sql = sql + "AND (nombre LIKE '%" + buscar + "%' "
                     + "OR ap_paterno LIKE '%" + buscar + "%' "
                     + "OR ap_materno LIKE '%" + buscar + "%' "
-                    + "OR telefono LIKE '%" + buscar + "%' ";
+                    + "OR telefono LIKE '%" + buscar + "%') ";
         }
 
         sql = sql + "ORDER BY id_paciente";
@@ -301,9 +333,10 @@ public class JF_Pacientes extends javax.swing.JFrame {
             ps.close();
             cn.close();
 
-            JOptionPane.showMessageDialog(this, "Datos del paciente actualizados correctamente.");
-            cargarTabla("");
-            nuevoRegistro();
+            if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            sql = sql + "AND id_paciente = '" + idPacienteSesion + "' ";
+        }
+            
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Error al actualizar paciente: " + e.getMessage());
         }
@@ -846,7 +879,7 @@ public class JF_Pacientes extends javax.swing.JFrame {
         /* Create and display the form */
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                new JF_Pacientes().setVisible(true);
+                new JF_Pacientes("", "").setVisible(true);
             }
         });
     }

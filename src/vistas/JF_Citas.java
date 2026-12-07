@@ -1,15 +1,348 @@
 package vistas;
 
+import conexion.Conexion2;
+import conexion.Conexion2.ItemCombo;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.time.LocalDate;
+import javax.swing.JComboBox;
+import javax.swing.JOptionPane;
+
 /**
- * Agenda de citas entre pacientes y nutriólogos (consultar, insertar, actualizar y cancelar).
+ * Agenda de citas entre pacientes y nutriólogos (consultar, insertar,
+ * actualizar y cancelar).
  */
 public class JF_Citas extends javax.swing.JFrame {
 
-    /**
-     * Creates new form FrmCitas
-     */
-    public JF_Citas() {
+    private Conexion2 cnx;
+    private String rolUsuario = "";
+    private String idSesion = "";
+
+    public JF_Citas(String rol, String idUsuario) {
         initComponents();
+        this.rolUsuario = rol;
+        this.idSesion = idUsuario;
+
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+        }
+
+        cargarCombos();
+        cargarTabla("", "", "Todas", "");
+
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            configurarModoPaciente();
+        } else {
+            nuevoRegistro();
+        }
+    }
+
+    public void configurarModoPaciente() {
+        lblTitulo.setText("Mis citas");
+        lblSubtitulo.setText("Consulta tus citas programadas y tu historial");
+        btnNuevo.setEnabled(false);
+        btnGuardar.setEnabled(false);
+        btnActualizar.setEnabled(false);
+        btnEliminar.setEnabled(false);
+        btnLimpiar.setEnabled(false);
+        cmbPaciente.setEnabled(false);
+        cmbNutriologo.setEnabled(false);
+        txtFecha.setEnabled(false);
+        cmbHora.setEnabled(false);
+        cmbTipo.setEnabled(false);
+        cmbEstado.setEnabled(false);
+        txtCosto.setEnabled(false);
+        txtMotivo.setEnabled(false);
+        txtBuscar.setEnabled(false);
+        btnBuscar.setEnabled(false);
+    }
+
+    public Connection conectarBD() throws Exception {
+        String url = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+        return DriverManager.getConnection(url, "root", "");
+    }
+
+    public void cargarCombos() {
+        try {
+            Connection cn = conectarBD();
+
+            // Cargar pacientes
+            cmbPaciente.removeAllItems();
+            PreparedStatement psPac = cn.prepareStatement(
+                    "SELECT id_paciente, CONCAT(nombre, ' ', ap_paterno, ' ', IFNULL(ap_materno, '')) AS nom FROM pacientes ORDER BY nombre");
+            ResultSet rsPac = psPac.executeQuery();
+            while (rsPac.next()) {
+                cmbPaciente.addItem(rsPac.getString("id_paciente") + " - " + rsPac.getString("nom"));
+            }
+            rsPac.close();
+            psPac.close();
+
+            // Cargar nutriólogos (rol NUT-02)
+            cmbNutriologo.removeAllItems();
+            PreparedStatement psNut = cn.prepareStatement(
+                    "SELECT id_usuario, CONCAT(nombre, ' ', apellidos) AS nom FROM usuarios WHERE id_rol = 'NUT-02' AND estado = 'Activo' ORDER BY nombre");
+            ResultSet rsNut = psNut.executeQuery();
+            while (rsNut.next()) {
+                cmbNutriologo.addItem(rsNut.getString("id_usuario") + " - " + rsNut.getString("nom"));
+            }
+            rsNut.close();
+            psNut.close();
+
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar listas: " + e.getMessage());
+        }
+    }
+
+    public void seleccionarEnCombo(javax.swing.JComboBox<String> combo, String idBuscado) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            String item = combo.getItemAt(i);
+            if (item.startsWith(idBuscado + " - ")) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    // Genera el siguiente ID automático (ej. CIT-062)
+    public void generarSiguienteId() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_cita, 5) AS UNSIGNED)), 0) FROM citas");
+        int num = 1;
+        if (!maxStr.equals("")) {
+            num = Integer.parseInt(maxStr) + 1;
+        }
+        String texto = "" + num;
+        while (texto.length() < 3) {
+            texto = "0" + texto;
+        }
+        txtIdCita.setText("CIT-" + texto);
+    }
+
+    // Llena la tabla combinando citas, pacientes y nutriólogos
+    public void cargarTabla(String desde, String hasta, String estado, String buscar) {
+        String sql = "SELECT c.id_cita AS ID, "
+                + "CONCAT(p.nombre, ' ', p.ap_paterno) AS Paciente, "
+                + "CONCAT(u.nombre, ' ', u.apellidos) AS Nutriólogo, "
+                + "c.fecha AS Fecha, TIME_FORMAT(c.hora, '%H:%i') AS Hora, "
+                + "c.tipo AS Tipo, c.estado AS Estado "
+                + "FROM citas c "
+                + "INNER JOIN pacientes p ON p.id_paciente = c.id_paciente "
+                + "INNER JOIN usuarios u ON u.id_usuario = c.id_nutriologo "
+                + "WHERE 1=1 ";
+
+        // Filtro de seguridad si entró un Paciente
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            sql = sql + "AND c.id_paciente = '" + idSesion + "' ";
+        }
+
+        if (!desde.equals("")) {
+            sql = sql + "AND c.fecha >= '" + desde + "' ";
+        }
+        if (!hasta.equals("")) {
+            sql = sql + "AND c.fecha <= '" + hasta + "' ";
+        }
+        if (!estado.equals("Todas") && !estado.equals("")) {
+            sql = sql + "AND c.estado = '" + estado + "' ";
+        }
+        if (!buscar.equals("")) {
+            sql = sql + "AND (p.nombre LIKE '%" + buscar + "%' "
+                    + "OR p.ap_paterno LIKE '%" + buscar + "%' "
+                    + "OR u.nombre LIKE '%" + buscar + "%') ";
+        }
+
+        sql = sql + "ORDER BY c.fecha DESC, c.hora ASC";
+        cnx.entablar(sql, tblTabla, 10, 22, 22, 12, 9, 13, 12);
+        lblTotalCitas.setText("Citas encontradas: " + tblTabla.getRowCount());
+    }
+
+    public void seleccionarFila() {
+        int fila = tblTabla.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+
+        String idCita = tblTabla.getValueAt(fila, 0).toString();
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement("SELECT * FROM citas WHERE id_cita = ?");
+            ps.setString(1, idCita);
+            ResultSet rs = ps.executeQuery();
+
+            if (rs.next()) {
+                txtIdCita.setText(rs.getString("id_cita"));
+                seleccionarEnCombo(cmbPaciente, rs.getString("id_paciente"));
+                seleccionarEnCombo(cmbNutriologo, rs.getString("id_nutriologo"));
+                txtFecha.setText(rs.getString("fecha"));
+
+                String hora = rs.getString("hora");
+                if (hora != null && hora.length() >= 5) {
+                    cmbHora.setSelectedItem(hora.substring(0, 5));
+                }
+
+                cmbTipo.setSelectedItem(rs.getString("tipo"));
+                cmbEstado.setSelectedItem(rs.getString("estado"));
+                txtCosto.setText(rs.getString("costo"));
+                txtMotivo.setText(rs.getString("motivo"));
+            }
+            rs.close();
+            ps.close();
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar cita: " + e.getMessage());
+        }
+    }
+
+    public void nuevoRegistro() {
+        limpiarCampos();
+        generarSiguienteId();
+        txtFecha.setText(LocalDate.now().toString());
+        txtCosto.setText("350");
+        txtFecha.requestFocus();
+    }
+
+    public void limpiarCampos() {
+        txtIdCita.setText("");
+        if (cmbPaciente.getItemCount() > 0) {
+            cmbPaciente.setSelectedIndex(0);
+        }
+        if (cmbNutriologo.getItemCount() > 0) {
+            cmbNutriologo.setSelectedIndex(0);
+        }
+        txtFecha.setText("");
+        cmbHora.setSelectedIndex(0);
+        cmbTipo.setSelectedIndex(0);
+        cmbEstado.setSelectedIndex(0);
+        txtCosto.setText("");
+        txtMotivo.setText("");
+        tblTabla.clearSelection();
+    }
+
+    public boolean validarCampos() {
+        if (txtFecha.getText().trim().equals("") || txtCosto.getText().trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Por favor captura la fecha (aaaa-mm-dd) y el costo.");
+            return false;
+        }
+        if (cmbPaciente.getSelectedItem() == null || cmbNutriologo.getSelectedItem() == null) {
+            JOptionPane.showMessageDialog(this, "Selecciona un paciente y un nutriólogo.");
+            return false;
+        }
+        return true;
+    }
+
+    // Inserta usando el procedimiento almacenado agendar_cita
+    public void guardarCita() {
+        if (!validarCampos()) {
+            return;
+        }
+
+        String idCita = txtIdCita.getText().trim();
+        ItemCombo pac = (ItemCombo) cmbPaciente.getSelectedItem();
+        ItemCombo nut = (ItemCombo) cmbNutriologo.getSelectedItem();
+        String fecha = txtFecha.getText().trim();
+        String hora = cmbHora.getSelectedItem().toString() + ":00";
+        String tipo = cmbTipo.getSelectedItem().toString();
+        float costo = Float.parseFloat(txtCosto.getText().trim());
+        String motivo = txtMotivo.getText().trim();
+
+        try {
+            Connection cn = conectarBD();
+            CallableStatement cs = cn.prepareCall("{CALL agendar_cita(?, ?, ?, ?, ?, ?, ?, ?)}");
+            cs.setString(1, idCita);
+            cs.setString(2, pac.getId());
+            cs.setString(3, nut.getId());
+            cs.setString(4, fecha);
+            cs.setString(5, hora);
+            cs.setString(6, tipo);
+            cs.setFloat(7, costo);
+            cs.setString(8, motivo);
+            cs.execute();
+            cs.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Cita agendada correctamente con ID: " + idCita);
+            cargarTabla("", "", "Todas", "");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "No se pudo agendar la cita (verifica fecha u horario ocupado):\n" + e.getMessage());
+        }
+    }
+
+    public void actualizarCita() {
+        String idCita = txtIdCita.getText().trim();
+        if (idCita.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero una cita de la tabla.");
+            return;
+        }
+        if (!validarCampos()) {
+            return;
+        }
+
+        ItemCombo pac = (ItemCombo) cmbPaciente.getSelectedItem();
+        ItemCombo nut = (ItemCombo) cmbNutriologo.getSelectedItem();
+        String fecha = txtFecha.getText().trim();
+        String hora = cmbHora.getSelectedItem().toString() + ":00";
+        String tipo = cmbTipo.getSelectedItem().toString();
+        String estado = cmbEstado.getSelectedItem().toString();
+        float costo = Float.parseFloat(txtCosto.getText().trim());
+        String motivo = txtMotivo.getText().trim();
+
+        String sql = "UPDATE citas SET id_paciente=?, id_nutriologo=?, fecha=?, hora=?, "
+                + "tipo=?, estado=?, costo=?, motivo=? WHERE id_cita=?";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, pac.getId());
+            ps.setString(2, nut.getId());
+            ps.setString(3, fecha);
+            ps.setString(4, hora);
+            ps.setString(5, tipo);
+            ps.setString(6, estado);
+            ps.setFloat(7, costo);
+            ps.setString(8, motivo);
+            ps.setString(9, idCita);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Cita actualizada correctamente.");
+            cargarTabla("", "", "Todas", "");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al actualizar cita: " + e.getMessage());
+        }
+    }
+
+    // Cancela la cita usando el procedimiento almacenado cancelar_cita
+    public void cancelarCita() {
+        String idCita = txtIdCita.getText().trim();
+        if (idCita.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero una cita de la tabla.");
+            return;
+        }
+
+        int resp = JOptionPane.showConfirmDialog(this, "¿Deseas cancelar la cita " + idCita + "?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (resp != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            Connection cn = conectarBD();
+            CallableStatement cs = cn.prepareCall("{CALL cancelar_cita(?)}");
+            cs.setString(1, idCita);
+            cs.execute();
+            cs.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Cita marcada como Cancelada.");
+            cargarTabla("", "", "Todas", "");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cancelar cita: " + e.getMessage());
+        }
     }
 
     /**
@@ -186,7 +519,7 @@ public class JF_Citas extends javax.swing.JFrame {
         lblEstado.setBounds(320, 117, 70, 20);
 
         cmbEstado.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        cmbEstado.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Programada", "Confirmada", "Atendida", "Cancelada", "No asistió" }));
+        cmbEstado.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Programada", "Confirmada", "Completada", "Cancelada", "No asistió" }));
         pnlDatos.add(cmbEstado);
         cmbEstado.setBounds(395, 112, 200, 30);
 
@@ -252,7 +585,7 @@ public class JF_Citas extends javax.swing.JFrame {
         lblFiltroEstado.setBounds(20, 117, 70, 20);
 
         cmbFiltroEstado.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        cmbFiltroEstado.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Todas", "Programada", "Confirmada", "Atendida", "Cancelada", "No asistió" }));
+        cmbFiltroEstado.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Todas", "Programada", "Confirmada", "Completada", "Cancelada", "No asistió" }));
         pnlFiltros.add(cmbFiltroEstado);
         cmbFiltroEstado.setBounds(95, 112, 200, 30);
 
@@ -262,6 +595,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnFiltrar.setText("Filtrar");
         btnFiltrar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnFiltrar.setFocusPainted(false);
+        btnFiltrar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnFiltrarActionPerformed(evt);
+            }
+        });
         pnlFiltros.add(btnFiltrar);
         btnFiltrar.setBounds(20, 160, 135, 36);
 
@@ -271,6 +609,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnCitasHoy.setText("Citas de hoy");
         btnCitasHoy.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnCitasHoy.setFocusPainted(false);
+        btnCitasHoy.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnCitasHoyActionPerformed(evt);
+            }
+        });
         pnlFiltros.add(btnCitasHoy);
         btnCitasHoy.setBounds(160, 160, 135, 36);
 
@@ -289,6 +632,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnNuevo.setText("Nuevo");
         btnNuevo.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnNuevo.setFocusPainted(false);
+        btnNuevo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnNuevoActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnNuevo);
         btnNuevo.setBounds(20, 385, 110, 36);
 
@@ -298,6 +646,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnGuardar.setText("Guardar");
         btnGuardar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnGuardar.setFocusPainted(false);
+        btnGuardar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnGuardarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnGuardar);
         btnGuardar.setBounds(138, 385, 110, 36);
 
@@ -307,6 +660,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnActualizar.setText("Actualizar");
         btnActualizar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnActualizar.setFocusPainted(false);
+        btnActualizar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnActualizarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnActualizar);
         btnActualizar.setBounds(256, 385, 110, 36);
 
@@ -316,6 +674,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnEliminar.setText("Eliminar");
         btnEliminar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnEliminar.setFocusPainted(false);
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnEliminar);
         btnEliminar.setBounds(374, 385, 110, 36);
 
@@ -325,6 +688,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnLimpiar.setText("Limpiar");
         btnLimpiar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnLimpiar.setFocusPainted(false);
+        btnLimpiar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnLimpiarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnLimpiar);
         btnLimpiar.setBounds(492, 385, 110, 36);
 
@@ -345,6 +713,11 @@ public class JF_Citas extends javax.swing.JFrame {
         btnBuscar.setText("Buscar");
         btnBuscar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnBuscar.setFocusPainted(false);
+        btnBuscar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnBuscarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnBuscar);
         btnBuscar.setBounds(885, 385, 95, 36);
 
@@ -359,6 +732,11 @@ public class JF_Citas extends javax.swing.JFrame {
         ));
         tblTabla.setFillsViewportHeight(true);
         tblTabla.setRowHeight(24);
+        tblTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tblTablaMouseClicked(evt);
+            }
+        });
         scrTabla.setViewportView(tblTabla);
 
         pnlFondo.add(scrTabla);
@@ -373,6 +751,45 @@ public class JF_Citas extends javax.swing.JFrame {
     private void btnRegresarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnRegresarActionPerformed
         this.dispose();
     }//GEN-LAST:event_btnRegresarActionPerformed
+
+    private void btnNuevoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuevoActionPerformed
+        nuevoRegistro();
+    }//GEN-LAST:event_btnNuevoActionPerformed
+
+    private void btnGuardarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarActionPerformed
+        guardarCita();
+    }//GEN-LAST:event_btnGuardarActionPerformed
+
+    private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
+        actualizarCita();
+    }//GEN-LAST:event_btnActualizarActionPerformed
+
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        cancelarCita();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnLimpiarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnLimpiarActionPerformed
+        limpiarCampos();
+    }//GEN-LAST:event_btnLimpiarActionPerformed
+
+    private void btnBuscarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnBuscarActionPerformed
+        cargarTabla("", "", "Todas", txtBuscar.getText().trim());
+    }//GEN-LAST:event_btnBuscarActionPerformed
+
+    private void btnFiltrarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnFiltrarActionPerformed
+        cargarTabla(txtFiltroDesde.getText().trim(), txtFiltroHasta.getText().trim(), cmbFiltroEstado.getSelectedItem().toString(), "");
+    }//GEN-LAST:event_btnFiltrarActionPerformed
+
+    private void btnCitasHoyActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnCitasHoyActionPerformed
+        String hoy = LocalDate.now().toString();
+        txtFiltroDesde.setText(hoy);
+        txtFiltroHasta.setText(hoy);
+        cargarTabla(hoy, hoy, "Todas", "");
+    }//GEN-LAST:event_btnCitasHoyActionPerformed
+
+    private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
+        seleccionarFila();
+    }//GEN-LAST:event_tblTablaMouseClicked
 
     /**
      * @param args the command line arguments
@@ -396,7 +813,7 @@ public class JF_Citas extends javax.swing.JFrame {
         /* Create and display the form */
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                new JF_Citas().setVisible(true);
+                new JF_Citas("", "").setVisible(true);
             }
         });
     }
