@@ -59,7 +59,6 @@ public class Conexion2 {
     //--------------------------------------------------------------------------
     //-------- Ejecuta un procedimiento almacenado para insertar, actualizar o borrar
     //--------------------------------------------------------------------------
- 
     public Object[] ejecutarCRUD(String nombreSP, Object[] valores) {
 
         int totalParams = valores.length + 2;
@@ -443,6 +442,26 @@ public class Conexion2 {
         g2.dispose();
 
         return imagenEscalada;
+    }
+
+    public class ItemCombo {
+
+        private final String id;
+        private final String descripcion;
+
+        public ItemCombo(String id, String descripcion) {
+            this.id = id;
+            this.descripcion = descripcion;
+        }
+
+        public String getId() {
+            return id;
+        }
+
+        @Override
+        public String toString() {
+            return descripcion;
+        }
     }
 
 }

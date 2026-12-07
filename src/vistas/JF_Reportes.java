@@ -48,19 +48,6 @@ public class JF_Reportes extends javax.swing.JFrame {
         txtHasta = new javax.swing.JTextField();
         scrResultados = new javax.swing.JScrollPane();
         tblResultados = new javax.swing.JTable();
-        pnlJasper = new javax.swing.JPanel();
-        lblReporte = new javax.swing.JLabel();
-        cmbReporte = new javax.swing.JComboBox<>();
-        lblParamPaciente = new javax.swing.JLabel();
-        cmbParamPaciente = new javax.swing.JComboBox<>();
-        lblParamNutriologo = new javax.swing.JLabel();
-        cmbParamNutriologo = new javax.swing.JComboBox<>();
-        lblParamDesde = new javax.swing.JLabel();
-        txtParamDesde = new javax.swing.JTextField();
-        lblParamHasta = new javax.swing.JLabel();
-        txtParamHasta = new javax.swing.JTextField();
-        btnGenerarReporte = new javax.swing.JButton();
-        lblNotaJasper = new javax.swing.JLabel();
 
         setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
         setTitle("NutriVida - Reportes y estadísticas");
@@ -239,83 +226,6 @@ public class JF_Reportes extends javax.swing.JFrame {
         pnlFondo.add(pnlEstadisticas);
         pnlEstadisticas.setBounds(20, 190, 600, 450);
 
-        pnlJasper.setBackground(new java.awt.Color(255, 255, 255));
-        pnlJasper.setBorder(javax.swing.BorderFactory.createTitledBorder(null, "Reportes Jaspersoft", javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Segoe UI", 1, 14), new java.awt.Color(69, 39, 105))); // NOI18N
-        pnlJasper.setLayout(null);
-
-        lblReporte.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        lblReporte.setForeground(new java.awt.Color(51, 51, 51));
-        lblReporte.setText("Reporte");
-        pnlJasper.add(lblReporte);
-        lblReporte.setBounds(20, 35, 300, 20);
-
-        cmbReporte.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        cmbReporte.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Listado de pacientes", "Citas por rango de fechas", "Historial de consultas del paciente", "Plan alimenticio del paciente", "Citas por nutriólogo" }));
-        pnlJasper.add(cmbReporte);
-        cmbReporte.setBounds(20, 57, 300, 30);
-
-        lblParamPaciente.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        lblParamPaciente.setForeground(new java.awt.Color(51, 51, 51));
-        lblParamPaciente.setText("Paciente (parámetro)");
-        pnlJasper.add(lblParamPaciente);
-        lblParamPaciente.setBounds(20, 100, 300, 20);
-
-        cmbParamPaciente.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        cmbParamPaciente.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Todos" }));
-        pnlJasper.add(cmbParamPaciente);
-        cmbParamPaciente.setBounds(20, 122, 300, 30);
-
-        lblParamNutriologo.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        lblParamNutriologo.setForeground(new java.awt.Color(51, 51, 51));
-        lblParamNutriologo.setText("Nutriólogo (parámetro)");
-        pnlJasper.add(lblParamNutriologo);
-        lblParamNutriologo.setBounds(20, 165, 300, 20);
-
-        cmbParamNutriologo.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        cmbParamNutriologo.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Todos" }));
-        pnlJasper.add(cmbParamNutriologo);
-        cmbParamNutriologo.setBounds(20, 187, 300, 30);
-
-        lblParamDesde.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        lblParamDesde.setForeground(new java.awt.Color(51, 51, 51));
-        lblParamDesde.setText("Fecha desde");
-        pnlJasper.add(lblParamDesde);
-        lblParamDesde.setBounds(20, 230, 140, 20);
-
-        txtParamDesde.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        txtParamDesde.setToolTipText("aaaa-mm-dd");
-        pnlJasper.add(txtParamDesde);
-        txtParamDesde.setBounds(20, 252, 140, 30);
-
-        lblParamHasta.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        lblParamHasta.setForeground(new java.awt.Color(51, 51, 51));
-        lblParamHasta.setText("Fecha hasta");
-        pnlJasper.add(lblParamHasta);
-        lblParamHasta.setBounds(180, 230, 140, 20);
-
-        txtParamHasta.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
-        txtParamHasta.setToolTipText("aaaa-mm-dd");
-        pnlJasper.add(txtParamHasta);
-        txtParamHasta.setBounds(180, 252, 140, 30);
-
-        btnGenerarReporte.setBackground(new java.awt.Color(104, 159, 56));
-        btnGenerarReporte.setFont(new java.awt.Font("Segoe UI", 1, 15)); // NOI18N
-        btnGenerarReporte.setForeground(new java.awt.Color(255, 255, 255));
-        btnGenerarReporte.setText("Generar reporte");
-        btnGenerarReporte.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
-        btnGenerarReporte.setFocusPainted(false);
-        pnlJasper.add(btnGenerarReporte);
-        btnGenerarReporte.setBounds(20, 310, 300, 42);
-
-        lblNotaJasper.setFont(new java.awt.Font("Segoe UI", 0, 12)); // NOI18N
-        lblNotaJasper.setForeground(new java.awt.Color(117, 117, 117));
-        lblNotaJasper.setText("<html>Los reportes se generan con JasperReports usando los parámetros seleccionados.</html>");
-        pnlJasper.add(lblNotaJasper);
-        lblNotaJasper.setBounds(20, 365, 300, 60);
-
-        pnlFondo.add(pnlJasper);
-        pnlJasper.setBounds(640, 190, 340, 450);
-
         getContentPane().add(pnlFondo, java.awt.BorderLayout.CENTER);
 
         pack();
@@ -355,12 +265,8 @@ public class JF_Reportes extends javax.swing.JFrame {
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton btnConsultar;
-    private javax.swing.JButton btnGenerarReporte;
     private javax.swing.JButton btnRegresar;
     private javax.swing.JComboBox<String> cmbConsulta;
-    private javax.swing.JComboBox<String> cmbParamNutriologo;
-    private javax.swing.JComboBox<String> cmbParamPaciente;
-    private javax.swing.JComboBox<String> cmbReporte;
     private javax.swing.JLabel lblCardCitasMes;
     private javax.swing.JLabel lblCardImcPromedio;
     private javax.swing.JLabel lblCardIngresos;
@@ -368,12 +274,6 @@ public class JF_Reportes extends javax.swing.JFrame {
     private javax.swing.JLabel lblConsulta;
     private javax.swing.JLabel lblDesde;
     private javax.swing.JLabel lblHasta;
-    private javax.swing.JLabel lblNotaJasper;
-    private javax.swing.JLabel lblParamDesde;
-    private javax.swing.JLabel lblParamHasta;
-    private javax.swing.JLabel lblParamNutriologo;
-    private javax.swing.JLabel lblParamPaciente;
-    private javax.swing.JLabel lblReporte;
     private javax.swing.JLabel lblSubtitulo;
     private javax.swing.JLabel lblTitulo;
     private javax.swing.JLabel lblValorCitasMes;
@@ -387,12 +287,9 @@ public class JF_Reportes extends javax.swing.JFrame {
     private javax.swing.JPanel pnlEncabezado;
     private javax.swing.JPanel pnlEstadisticas;
     private javax.swing.JPanel pnlFondo;
-    private javax.swing.JPanel pnlJasper;
     private javax.swing.JScrollPane scrResultados;
     private javax.swing.JTable tblResultados;
     private javax.swing.JTextField txtDesde;
     private javax.swing.JTextField txtHasta;
-    private javax.swing.JTextField txtParamDesde;
-    private javax.swing.JTextField txtParamHasta;
     // End of variables declaration//GEN-END:variables
 }

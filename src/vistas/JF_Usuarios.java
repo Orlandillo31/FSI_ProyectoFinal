@@ -1,18 +1,378 @@
 package vistas;
 
+import conexion.Conexion2;
+import java.io.FileInputStream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLIntegrityConstraintViolationException;
+import javax.swing.ImageIcon;
+import java.awt.Image;
+import javax.swing.JOptionPane;
+
 /**
- * Administración de usuarios del sistema (consultar, insertar, actualizar y eliminar).
+ * Administración de usuarios del sistema (consultar, insertar, actualizar y
+ * eliminar).
  */
 public class JF_Usuarios extends javax.swing.JFrame {
 
-    /** Archivo de imagen seleccionado (para guardarlo en la columna BLOB de la BD). */
-    private java.io.File archivoImagen;
-
     /**
-     * Creates new form FrmUsuarios
+     * Archivo de imagen seleccionado (para guardarlo en la columna BLOB de la
+     * BD).
      */
+    private java.io.File archivoImagen;
+    private Conexion2 cnx;
+    private boolean fotoQuitada = false;
+    private String numeroConsecutivo = "001";
+
     public JF_Usuarios() {
         initComponents();
+
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+        }
+        cargarTabla("");
+        nuevoRegistro();
+
+        java.awt.event.KeyAdapter eventoTeclado = new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                actualizarIdEnVivo();
+            }
+        };
+        txtNombre.addKeyListener(eventoTeclado);
+        txtApellidos.addKeyListener(eventoTeclado);
+    }
+
+    // Activa o desactiva la caja de cédula según el rol elegido
+    public void actualizarEstadoCedula() {
+        String rol = cmbRol.getSelectedItem().toString();
+        if (rol.equals("Nutriólogo")) {
+            txtCedula.setEnabled(true);
+        } else {
+            txtCedula.setEnabled(false);
+            txtCedula.setText("");
+        }
+    }
+
+    public void calcularConsecutivo() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_usuario, 5) AS UNSIGNED)), 0) FROM usuarios");
+        int numero = 1;
+        if (!maxStr.equals("")) {
+            numero = Integer.parseInt(maxStr) + 1;
+        }
+        String numTexto = "" + numero;
+        while (numTexto.length() < 3) {
+            numTexto = "0" + numTexto;
+        }
+        numeroConsecutivo = numTexto;
+    }
+
+    public void actualizarIdEnVivo() {
+        if (tblTabla.getSelectedRow() != -1) {
+            return;
+        }
+
+        String nom = txtNombre.getText().trim().toUpperCase();
+        String ape = txtApellidos.getText().trim().toUpperCase();
+
+        char l1 = 'U';
+        char l2 = 'S';
+        char l3 = 'R';
+
+        if (nom.length() > 0) {
+            l1 = nom.charAt(0);
+        }
+        if (ape.length() > 0) {
+            l2 = ape.charAt(0);
+            int espacio = ape.indexOf(" ");
+            if (espacio != -1 && espacio + 1 < ape.length()) {
+                l3 = ape.charAt(espacio + 1);
+            }
+        }
+
+        txtIdUsuario.setText("" + l1 + l2 + l3 + "-" + numeroConsecutivo);
+    }
+
+    // Convierte el nombre del rol a su ID de la base de datos
+    public String obtenerIdRol() {
+        String rol = cmbRol.getSelectedItem().toString();
+        if (rol.equals("Administrador")) {
+            return "ADM-01";
+        } else if (rol.equals("Nutriólogo")) {
+            return "NUT-02";
+        } else {
+            return "PAC-04";
+        }
+    }
+
+    // Llena la tabla usando el método entablar de Conexion2
+    public void cargarTabla(String buscar) {
+        String sql = "SELECT id_usuario AS ID, nombre AS Nombre, apellidos AS Apellidos, "
+                + "usuario AS Usuario, rol AS Rol, estado AS Estado "
+                + "FROM usuarios_publica ";
+
+        if (!buscar.equals("")) {
+            sql = sql + "WHERE nombre LIKE '%" + buscar + "%' "
+                    + "OR apellidos LIKE '%" + buscar + "%' "
+                    + "OR usuario LIKE '%" + buscar + "%' ";
+        }
+
+        sql = sql + "ORDER BY id_usuario";
+        cnx.entablar(sql, tblTabla, 12, 22, 24, 16, 14, 12);
+    }
+
+    // Al dar clic en una fila, pasa los datos a las cajas de texto
+    public void seleccionarFila() {
+        int fila = tblTabla.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+
+        String id = tblTabla.getValueAt(fila, 0).toString();
+        String sql = "SELECT u.*, r.nombre AS nombre_rol FROM usuarios u "
+                + "INNER JOIN roles r ON u.id_rol = r.id_rol "
+                + "WHERE u.id_usuario = ?";
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ResultSet rs = ps.executeQuery();
+
+            if (rs.next()) {
+                txtIdUsuario.setText(rs.getString("id_usuario"));
+                txtNombre.setText(rs.getString("nombre"));
+                txtApellidos.setText(rs.getString("apellidos"));
+                txtCorreo.setText(rs.getString("correo"));
+                txtTelefono.setText(rs.getString("telefono"));
+                txtUsuario.setText(rs.getString("usuario"));
+                txtContrasena.setText(rs.getString("contrasena"));
+                cmbRol.setSelectedItem(rs.getString("nombre_rol"));
+                cmbEstado.setSelectedItem(rs.getString("estado"));
+                txtCedula.setText(rs.getString("cedula_profesional"));
+                actualizarEstadoCedula();
+
+                archivoImagen = null;
+                fotoQuitada = false;
+                byte[] fotoBytes = rs.getBytes("foto");
+                if (fotoBytes != null) {
+                    ImageIcon icono = new ImageIcon(fotoBytes);
+                    Image img = icono.getImage().getScaledInstance(lblFoto.getWidth(), lblFoto.getHeight(), Image.SCALE_SMOOTH);
+                    lblFoto.setText("");
+                    lblFoto.setIcon(new ImageIcon(img));
+                } else {
+                    lblFoto.setIcon(null);
+                    lblFoto.setText("Sin foto");
+                }
+            }
+            rs.close();
+            ps.close();
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al seleccionar usuario: " + e.getMessage());
+        }
+    }
+
+    // Prepara el formulario para un registro nuevo
+    public void nuevoRegistro() {
+        limpiarCampos();
+        calcularConsecutivo();
+        actualizarIdEnVivo();
+        txtNombre.requestFocus();
+    }
+
+    // Limpia todas las cajas de texto y combos
+    public void limpiarCampos() {
+        txtIdUsuario.setText("");
+        txtNombre.setText("");
+        txtApellidos.setText("");
+        txtCorreo.setText("");
+        txtTelefono.setText("");
+        txtUsuario.setText("");
+        txtContrasena.setText("");
+        cmbRol.setSelectedIndex(0);
+        cmbEstado.setSelectedIndex(0);
+        txtCedula.setText("");
+        actualizarEstadoCedula();
+        quitarImagen();
+        fotoQuitada = false;
+        tblTabla.clearSelection();
+    }
+
+    // Revisa que no haya campos obligatorios vacíos
+    public boolean validarCampos() {
+        String pass = new String(txtContrasena.getPassword());
+        if (txtNombre.getText().trim().equals("")
+                || txtApellidos.getText().trim().equals("")
+                || txtCorreo.getText().trim().equals("")
+                || txtUsuario.getText().trim().equals("")
+                || pass.trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Por favor llena Nombre, Apellidos, Correo, Usuario y Contraseña.");
+            return false;
+        }
+        return true;
+    }
+
+    // Guarda un nuevo usuario en la base de datos
+    public void guardarUsuario() {
+        if (!validarCampos()) {
+            return;
+        }
+
+        String nombre = txtNombre.getText().trim();
+        String apellidos = txtApellidos.getText().trim();
+        String id = txtIdUsuario.getText().trim();
+        String idRol = obtenerIdRol();
+        String correo = txtCorreo.getText().trim();
+        String telefono = txtTelefono.getText().trim();
+        String usuario = txtUsuario.getText().trim();
+        String pass = new String(txtContrasena.getPassword()).trim();
+        String estado = cmbEstado.getSelectedItem().toString();
+        String cedula = txtCedula.getText().trim();
+
+        String sql = "INSERT INTO usuarios (id_usuario, id_rol, nombre, apellidos, correo, telefono, "
+                + "usuario, contrasena, estado, cedula_profesional, foto) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, id);
+            ps.setString(2, idRol);
+            ps.setString(3, nombre);
+            ps.setString(4, apellidos);
+            ps.setString(5, correo);
+            ps.setString(6, telefono.equals("") ? null : telefono);
+            ps.setString(7, usuario);
+            ps.setString(8, pass);
+            ps.setString(9, estado);
+            ps.setString(10, cedula.equals("") ? null : cedula);
+
+            if (archivoImagen != null) {
+                FileInputStream fis = new FileInputStream(archivoImagen);
+                ps.setBinaryStream(11, fis, (int) archivoImagen.length());
+            } else {
+                ps.setNull(11, java.sql.Types.LONGVARBINARY);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Usuario guardado correctamente con ID: " + id);
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "No se pudo guardar (revisa que usuario, correo o cédula no estén repetidos).\n" + e.getMessage());
+        }
+    }
+
+    // Actualiza los datos del usuario seleccionado
+    public void actualizarUsuario() {
+        String id = txtIdUsuario.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un usuario de la tabla.");
+            return;
+        }
+        if (!validarCampos()) {
+            return;
+        }
+
+        String idRol = obtenerIdRol();
+        String nombre = txtNombre.getText().trim();
+        String apellidos = txtApellidos.getText().trim();
+        String correo = txtCorreo.getText().trim();
+        String telefono = txtTelefono.getText().trim();
+        String usuario = txtUsuario.getText().trim();
+        String pass = new String(txtContrasena.getPassword()).trim();
+        String estado = cmbEstado.getSelectedItem().toString();
+        String cedula = txtCedula.getText().trim();
+
+        String sql;
+        if (archivoImagen != null || fotoQuitada) {
+            sql = "UPDATE usuarios SET id_rol=?, nombre=?, apellidos=?, correo=?, telefono=?, "
+                    + "usuario=?, contrasena=?, estado=?, cedula_profesional=?, foto=? WHERE id_usuario=?";
+        } else {
+            sql = "UPDATE usuarios SET id_rol=?, nombre=?, apellidos=?, correo=?, telefono=?, "
+                    + "usuario=?, contrasena=?, estado=?, cedula_profesional=? WHERE id_usuario=?";
+        }
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, idRol);
+            ps.setString(2, nombre);
+            ps.setString(3, apellidos);
+            ps.setString(4, correo);
+            ps.setString(5, telefono.equals("") ? null : telefono);
+            ps.setString(6, usuario);
+            ps.setString(7, pass);
+            ps.setString(8, estado);
+            ps.setString(9, cedula.equals("") ? null : cedula);
+
+            if (archivoImagen != null || fotoQuitada) {
+                if (archivoImagen != null) {
+                    FileInputStream fis = new FileInputStream(archivoImagen);
+                    ps.setBinaryStream(10, fis, (int) archivoImagen.length());
+                } else {
+                    ps.setNull(10, java.sql.Types.LONGVARBINARY);
+                }
+                ps.setString(11, id);
+            } else {
+                ps.setString(10, id);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Usuario actualizado correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al actualizar: " + e.getMessage());
+        }
+    }
+
+    // Elimina el usuario seleccionado
+    public void eliminarUsuario() {
+        String id = txtIdUsuario.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un usuario de la tabla.");
+            return;
+        }
+
+        int resp = JOptionPane.showConfirmDialog(this, "¿Deseas eliminar el usuario " + id + "?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (resp != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        String sql = "DELETE FROM usuarios WHERE id_usuario = ?";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Usuario eliminado.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "No se puede eliminar porque tiene registros asociados.");
+        }
+    }
+
+    // Abre la conexión con MySQL
+    public Connection conectarBD() throws Exception {
+        String url = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+        return DriverManager.getConnection(url, "root", "");
     }
 
     /**
@@ -190,6 +550,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
 
         cmbRol.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         cmbRol.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Administrador", "Nutriólogo", "Paciente" }));
+        cmbRol.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                cmbRolActionPerformed(evt);
+            }
+        });
         pnlDatos.add(cmbRol);
         cmbRol.setBounds(465, 115, 210, 30);
 
@@ -269,6 +634,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnNuevo.setText("Nuevo");
         btnNuevo.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnNuevo.setFocusPainted(false);
+        btnNuevo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnNuevoActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnNuevo);
         btnNuevo.setBounds(20, 385, 110, 36);
 
@@ -278,6 +648,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnGuardar.setText("Guardar");
         btnGuardar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnGuardar.setFocusPainted(false);
+        btnGuardar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnGuardarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnGuardar);
         btnGuardar.setBounds(138, 385, 110, 36);
 
@@ -287,6 +662,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnActualizar.setText("Actualizar");
         btnActualizar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnActualizar.setFocusPainted(false);
+        btnActualizar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnActualizarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnActualizar);
         btnActualizar.setBounds(256, 385, 110, 36);
 
@@ -296,6 +676,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnEliminar.setText("Eliminar");
         btnEliminar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnEliminar.setFocusPainted(false);
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnEliminar);
         btnEliminar.setBounds(374, 385, 110, 36);
 
@@ -305,6 +690,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnLimpiar.setText("Limpiar");
         btnLimpiar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnLimpiar.setFocusPainted(false);
+        btnLimpiar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnLimpiarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnLimpiar);
         btnLimpiar.setBounds(492, 385, 110, 36);
 
@@ -325,6 +715,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         btnBuscar.setText("Buscar");
         btnBuscar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnBuscar.setFocusPainted(false);
+        btnBuscar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnBuscarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnBuscar);
         btnBuscar.setBounds(885, 385, 95, 36);
 
@@ -339,6 +734,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         ));
         tblTabla.setFillsViewportHeight(true);
         tblTabla.setRowHeight(24);
+        tblTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tblTablaMouseClicked(evt);
+            }
+        });
         scrTabla.setViewportView(tblTabla);
 
         pnlFondo.add(scrTabla);
@@ -361,6 +761,38 @@ public class JF_Usuarios extends javax.swing.JFrame {
     private void btnQuitarFotoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnQuitarFotoActionPerformed
         quitarImagen();
     }//GEN-LAST:event_btnQuitarFotoActionPerformed
+
+    private void btnNuevoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuevoActionPerformed
+        nuevoRegistro();
+    }//GEN-LAST:event_btnNuevoActionPerformed
+
+    private void btnGuardarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarActionPerformed
+        guardarUsuario();
+    }//GEN-LAST:event_btnGuardarActionPerformed
+
+    private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
+        actualizarUsuario();
+    }//GEN-LAST:event_btnActualizarActionPerformed
+
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        eliminarUsuario();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnLimpiarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnLimpiarActionPerformed
+        limpiarCampos();
+    }//GEN-LAST:event_btnLimpiarActionPerformed
+
+    private void btnBuscarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnBuscarActionPerformed
+        cargarTabla(txtBuscar.getText().trim());
+    }//GEN-LAST:event_btnBuscarActionPerformed
+
+    private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
+        seleccionarFila();
+    }//GEN-LAST:event_tblTablaMouseClicked
+
+    private void cmbRolActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbRolActionPerformed
+        actualizarEstadoCedula();
+    }//GEN-LAST:event_cmbRolActionPerformed
 
     /**
      * Abre un selector de archivos y muestra la imagen escalada en lblFoto.

@@ -20,11 +20,8 @@ public class JF_Login extends javax.swing.JFrame {
         initComponents();
         
         cnx = new Conexion2();
-        if (cnx.conectar("localhost", "nutrivida", "root", "") == 1) {
-            JOptionPane.showMessageDialog(this, "Conexión exitosa");
-        } else {
-            javax.swing.JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
-            
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
         }
     }
 
