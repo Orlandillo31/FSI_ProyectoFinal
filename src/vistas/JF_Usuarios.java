@@ -36,14 +36,6 @@ public class JF_Usuarios extends javax.swing.JFrame {
         cargarTabla("");
         nuevoRegistro();
 
-        java.awt.event.KeyAdapter eventoTeclado = new java.awt.event.KeyAdapter() {
-            @Override
-            public void keyReleased(java.awt.event.KeyEvent evt) {
-                actualizarIdEnVivo();
-            }
-        };
-        txtNombre.addKeyListener(eventoTeclado);
-        txtApellidos.addKeyListener(eventoTeclado);
     }
 
     // Activa o desactiva la caja de cédula según el rol elegido
@@ -489,6 +481,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         lblNombre.setBounds(20, 80, 105, 20);
 
         txtNombre.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtNombre.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtNombreKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtNombre);
         txtNombre.setBounds(130, 75, 200, 30);
 
@@ -499,6 +496,11 @@ public class JF_Usuarios extends javax.swing.JFrame {
         lblApellidos.setBounds(20, 120, 105, 20);
 
         txtApellidos.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtApellidos.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtApellidosKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtApellidos);
         txtApellidos.setBounds(130, 115, 200, 30);
 
@@ -793,6 +795,14 @@ public class JF_Usuarios extends javax.swing.JFrame {
     private void cmbRolActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbRolActionPerformed
         actualizarEstadoCedula();
     }//GEN-LAST:event_cmbRolActionPerformed
+
+    private void txtNombreKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtNombreKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtNombreKeyReleased
+
+    private void txtApellidosKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtApellidosKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtApellidosKeyReleased
 
     /**
      * Abre un selector de archivos y muestra la imagen escalada en lblFoto.

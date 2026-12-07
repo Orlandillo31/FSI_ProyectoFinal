@@ -1,5 +1,15 @@
 package vistas;
 
+import conexion.Conexion2;
+import java.awt.Image;
+import java.io.FileInputStream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import javax.swing.ImageIcon;
+import javax.swing.JOptionPane;
+
 /**
  * Registro y expediente de pacientes (consultar, insertar, actualizar y eliminar).
  */
@@ -7,12 +17,332 @@ public class JF_Pacientes extends javax.swing.JFrame {
 
     /** Archivo de imagen seleccionado (para guardarlo en la columna BLOB de la BD). */
     private java.io.File archivoImagen;
-
-    /**
-     * Creates new form FrmPacientes
-     */
+    private Conexion2 cnx;
+    private boolean fotoQuitada = false;
+    private String numeroConsecutivo = "001";
+    
     public JF_Pacientes() {
         initComponents();
+        
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+        }
+        cargarTabla("");
+        nuevoRegistro();
+    }
+    
+    // Consulta a la BD qué número consecutivo sigue (ej. "016")
+    public void calcularConsecutivo() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_paciente, 5) AS UNSIGNED)), 0) FROM pacientes");
+        int numero = 1;
+        if (!maxStr.equals("")) {
+            numero = Integer.parseInt(maxStr) + 1;
+        }
+        String numTexto = "" + numero;
+        while (numTexto.length() < 3) {
+            numTexto = "0" + numTexto;
+        }
+        numeroConsecutivo = numTexto;
+    }
+
+    // Arma el ID en tiempo real con Nombre + Ap. Paterno + Ap. Materno
+    public void actualizarIdEnVivo() {
+        if (tblTabla.getSelectedRow() != -1) {
+            return;
+        }
+
+        String nom = txtNombre.getText().trim().toUpperCase();
+        String pat = txtApPaterno.getText().trim().toUpperCase();
+        String mat = txtApMaterno.getText().trim().toUpperCase();
+
+        char l1 = 'P';
+        char l2 = 'A';
+        char l3 = 'C';
+
+        if (nom.length() > 0) {
+            l1 = nom.charAt(0);
+        }
+        if (pat.length() > 0) {
+            l2 = pat.charAt(0);
+        }
+        if (mat.length() > 0) {
+            l3 = mat.charAt(0);
+        }
+
+        txtIdPaciente.setText("" + l1 + l2 + l3 + "-" + numeroConsecutivo);
+    }
+
+    // Llena la tabla usando el método entablar de Conexion2
+    public void cargarTabla(String buscar) {
+        String sql = "SELECT id_paciente AS ID, nombre AS Nombre, "
+                + "CONCAT(ap_paterno, ' ', IFNULL(ap_materno, '')) AS Apellidos, "
+                + "sexo AS Sexo, fecha_nacimiento AS `Fecha nac.`, "
+                + "telefono AS Teléfono, correo AS Correo "
+                + "FROM pacientes ";
+
+        if (!buscar.equals("")) {
+            sql = sql + "WHERE nombre LIKE '%" + buscar + "%' "
+                    + "OR ap_paterno LIKE '%" + buscar + "%' "
+                    + "OR ap_materno LIKE '%" + buscar + "%' "
+                    + "OR telefono LIKE '%" + buscar + "%' ";
+        }
+
+        sql = sql + "ORDER BY id_paciente";
+        cnx.entablar(sql, tblTabla, 11, 16, 20, 10, 12, 13, 18);
+    }
+
+    // Al dar clic en una fila, muestra todos los datos del paciente en el formulario
+    public void seleccionarFila() {
+        int fila = tblTabla.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+
+        String id = tblTabla.getValueAt(fila, 0).toString();
+        String sql = "SELECT * FROM pacientes WHERE id_paciente = ?";
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ResultSet rs = ps.executeQuery();
+
+            if (rs.next()) {
+                txtIdPaciente.setText(rs.getString("id_paciente"));
+                txtNombre.setText(rs.getString("nombre"));
+                txtApPaterno.setText(rs.getString("ap_paterno"));
+                txtApMaterno.setText(rs.getString("ap_materno"));
+                txtFechaNacimiento.setText(rs.getString("fecha_nacimiento"));
+                cmbSexo.setSelectedItem(rs.getString("sexo"));
+                txtTelefono.setText(rs.getString("telefono"));
+                txtCorreo.setText(rs.getString("correo"));
+                txtDireccion.setText(rs.getString("direccion"));
+                txtOcupacion.setText(rs.getString("ocupacion"));
+                txtAlergias.setText(rs.getString("alergias"));
+
+                archivoImagen = null;
+                fotoQuitada = false;
+                byte[] fotoBytes = rs.getBytes("foto");
+                if (fotoBytes != null) {
+                    ImageIcon icono = new ImageIcon(fotoBytes);
+                    Image img = icono.getImage().getScaledInstance(lblFoto.getWidth(), lblFoto.getHeight(), Image.SCALE_SMOOTH);
+                    lblFoto.setText("");
+                    lblFoto.setIcon(new ImageIcon(img));
+                } else {
+                    lblFoto.setIcon(null);
+                    lblFoto.setText("Sin foto");
+                }
+            }
+            rs.close();
+            ps.close();
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar paciente: " + e.getMessage());
+        }
+    }
+
+    // Prepara el formulario para capturar un paciente nuevo
+    public void nuevoRegistro() {
+        limpiarCampos();
+        calcularConsecutivo();
+        actualizarIdEnVivo();
+        txtNombre.requestFocus();
+    }
+
+    // Limpia todas las cajas de texto, el área de alergias y la foto
+    public void limpiarCampos() {
+        txtIdPaciente.setText("");
+        txtNombre.setText("");
+        txtApPaterno.setText("");
+        txtApMaterno.setText("");
+        txtFechaNacimiento.setText("");
+        cmbSexo.setSelectedIndex(0);
+        txtTelefono.setText("");
+        txtCorreo.setText("");
+        txtDireccion.setText("");
+        txtOcupacion.setText("");
+        txtAlergias.setText("");
+        quitarImagen();
+        fotoQuitada = false;
+        tblTabla.clearSelection();
+    }
+
+    // Revisa que los datos obligatorios estén llenos
+    public boolean validarCampos() {
+        if (txtNombre.getText().trim().equals("")
+                || txtApPaterno.getText().trim().equals("")
+                || txtFechaNacimiento.getText().trim().equals("")
+                || txtTelefono.getText().trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Por favor llena Nombre, Apellido paterno, Fecha de nacimiento (aaaa-mm-dd) y Teléfono.");
+            return false;
+        }
+        return true;
+    }
+
+    // Inserta un nuevo paciente en la base de datos
+    public void guardarPaciente() {
+        if (!validarCampos()) {
+            return;
+        }
+
+        String id = txtIdPaciente.getText().trim();
+        String nombre = txtNombre.getText().trim();
+        String apPaterno = txtApPaterno.getText().trim();
+        String apMaterno = txtApMaterno.getText().trim();
+        String fechaNac = txtFechaNacimiento.getText().trim();
+        String sexo = cmbSexo.getSelectedItem().toString();
+        String telefono = txtTelefono.getText().trim();
+        String correo = txtCorreo.getText().trim();
+        String direccion = txtDireccion.getText().trim();
+        String ocupacion = txtOcupacion.getText().trim();
+        String alergias = txtAlergias.getText().trim();
+
+        String sql = "INSERT INTO pacientes (id_paciente, nombre, ap_paterno, ap_materno, fecha_nacimiento, "
+                + "sexo, telefono, correo, direccion, ocupacion, alergias, foto) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, id);
+            ps.setString(2, nombre);
+            ps.setString(3, apPaterno);
+            ps.setString(4, apMaterno.equals("") ? null : apMaterno);
+            ps.setString(5, fechaNac);
+            ps.setString(6, sexo);
+            ps.setString(7, telefono);
+            ps.setString(8, correo.equals("") ? null : correo);
+            ps.setString(9, direccion.equals("") ? null : direccion);
+            ps.setString(10, ocupacion.equals("") ? null : ocupacion);
+            ps.setString(11, alergias.equals("") ? null : alergias);
+
+            if (archivoImagen != null) {
+                FileInputStream fis = new FileInputStream(archivoImagen);
+                ps.setBinaryStream(12, fis, (int) archivoImagen.length());
+            } else {
+                ps.setNull(12, java.sql.Types.LONGVARBINARY);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Paciente registrado correctamente con ID: " + id);
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al guardar paciente (verifica el formato de fecha aaaa-mm-dd):\n" + e.getMessage());
+        }
+    }
+
+    // Actualiza los datos del paciente seleccionado
+    public void actualizarPaciente() {
+        String id = txtIdPaciente.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un paciente de la tabla.");
+            return;
+        }
+        if (!validarCampos()) {
+            return;
+        }
+
+        String nombre = txtNombre.getText().trim();
+        String apPaterno = txtApPaterno.getText().trim();
+        String apMaterno = txtApMaterno.getText().trim();
+        String fechaNac = txtFechaNacimiento.getText().trim();
+        String sexo = cmbSexo.getSelectedItem().toString();
+        String telefono = txtTelefono.getText().trim();
+        String correo = txtCorreo.getText().trim();
+        String direccion = txtDireccion.getText().trim();
+        String ocupacion = txtOcupacion.getText().trim();
+        String alergias = txtAlergias.getText().trim();
+
+        String sql;
+        if (archivoImagen != null || fotoQuitada) {
+            sql = "UPDATE pacientes SET nombre=?, ap_paterno=?, ap_materno=?, fecha_nacimiento=?, "
+                + "sexo=?, telefono=?, correo=?, direccion=?, ocupacion=?, alergias=?, foto=? "
+                + "WHERE id_paciente=?";
+        } else {
+            sql = "UPDATE pacientes SET nombre=?, ap_paterno=?, ap_materno=?, fecha_nacimiento=?, "
+                + "sexo=?, telefono=?, correo=?, direccion=?, ocupacion=?, alergias=? "
+                + "WHERE id_paciente=?";
+        }
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, nombre);
+            ps.setString(2, apPaterno);
+            ps.setString(3, apMaterno.equals("") ? null : apMaterno);
+            ps.setString(4, fechaNac);
+            ps.setString(5, sexo);
+            ps.setString(6, telefono);
+            ps.setString(7, correo.equals("") ? null : correo);
+            ps.setString(8, direccion.equals("") ? null : direccion);
+            ps.setString(9, ocupacion.equals("") ? null : ocupacion);
+            ps.setString(10, alergias.equals("") ? null : alergias);
+
+            if (archivoImagen != null || fotoQuitada) {
+                if (archivoImagen != null) {
+                    FileInputStream fis = new FileInputStream(archivoImagen);
+                    ps.setBinaryStream(11, fis, (int) archivoImagen.length());
+                } else {
+                    ps.setNull(11, java.sql.Types.LONGVARBINARY);
+                }
+                ps.setString(12, id);
+            } else {
+                ps.setString(11, id);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Datos del paciente actualizados correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al actualizar paciente: " + e.getMessage());
+        }
+    }
+
+    // Elimina al paciente seleccionado
+    public void eliminarPaciente() {
+        String id = txtIdPaciente.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un paciente de la tabla.");
+            return;
+        }
+
+        int resp = JOptionPane.showConfirmDialog(this, "¿Seguro que deseas eliminar al paciente " + id + "?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (resp != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        String sql = "DELETE FROM pacientes WHERE id_paciente = ?";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Paciente eliminado correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "No se puede eliminar este paciente porque ya tiene citas o consultas registradas.");
+        }
+    }
+
+    // Abre la conexión directa con MySQL
+    public Connection conectarBD() throws Exception {
+        String url = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+        return DriverManager.getConnection(url, "root", "");
     }
 
     /**
@@ -132,6 +462,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         lblNombre.setBounds(20, 73, 105, 20);
 
         txtNombre.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtNombre.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtNombreKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtNombre);
         txtNombre.setBounds(130, 68, 200, 30);
 
@@ -142,6 +477,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         lblApPaterno.setBounds(20, 111, 105, 20);
 
         txtApPaterno.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtApPaterno.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtApPaternoKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtApPaterno);
         txtApPaterno.setBounds(130, 106, 200, 30);
 
@@ -152,6 +492,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         lblApMaterno.setBounds(20, 149, 105, 20);
 
         txtApMaterno.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtApMaterno.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtApMaternoKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtApMaterno);
         txtApMaterno.setBounds(130, 144, 200, 30);
 
@@ -287,6 +632,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnNuevo.setText("Nuevo");
         btnNuevo.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnNuevo.setFocusPainted(false);
+        btnNuevo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnNuevoActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnNuevo);
         btnNuevo.setBounds(20, 385, 110, 36);
 
@@ -296,6 +646,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnGuardar.setText("Guardar");
         btnGuardar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnGuardar.setFocusPainted(false);
+        btnGuardar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnGuardarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnGuardar);
         btnGuardar.setBounds(138, 385, 110, 36);
 
@@ -305,6 +660,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnActualizar.setText("Actualizar");
         btnActualizar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnActualizar.setFocusPainted(false);
+        btnActualizar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnActualizarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnActualizar);
         btnActualizar.setBounds(256, 385, 110, 36);
 
@@ -314,6 +674,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnEliminar.setText("Eliminar");
         btnEliminar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnEliminar.setFocusPainted(false);
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnEliminar);
         btnEliminar.setBounds(374, 385, 110, 36);
 
@@ -323,6 +688,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnLimpiar.setText("Limpiar");
         btnLimpiar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnLimpiar.setFocusPainted(false);
+        btnLimpiar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnLimpiarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnLimpiar);
         btnLimpiar.setBounds(492, 385, 110, 36);
 
@@ -343,6 +713,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         btnBuscar.setText("Buscar");
         btnBuscar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnBuscar.setFocusPainted(false);
+        btnBuscar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnBuscarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnBuscar);
         btnBuscar.setBounds(885, 385, 95, 36);
 
@@ -357,6 +732,11 @@ public class JF_Pacientes extends javax.swing.JFrame {
         ));
         tblTabla.setFillsViewportHeight(true);
         tblTabla.setRowHeight(24);
+        tblTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tblTablaMouseClicked(evt);
+            }
+        });
         scrTabla.setViewportView(tblTabla);
 
         pnlFondo.add(scrTabla);
@@ -379,6 +759,46 @@ public class JF_Pacientes extends javax.swing.JFrame {
     private void btnQuitarFotoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnQuitarFotoActionPerformed
         quitarImagen();
     }//GEN-LAST:event_btnQuitarFotoActionPerformed
+
+    private void btnNuevoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuevoActionPerformed
+        nuevoRegistro();
+    }//GEN-LAST:event_btnNuevoActionPerformed
+
+    private void btnGuardarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarActionPerformed
+        guardarPaciente();
+    }//GEN-LAST:event_btnGuardarActionPerformed
+
+    private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
+        actualizarPaciente();
+    }//GEN-LAST:event_btnActualizarActionPerformed
+
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        eliminarPaciente();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnLimpiarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnLimpiarActionPerformed
+        limpiarCampos();
+    }//GEN-LAST:event_btnLimpiarActionPerformed
+
+    private void btnBuscarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnBuscarActionPerformed
+        cargarTabla(txtBuscar.getText().trim());
+    }//GEN-LAST:event_btnBuscarActionPerformed
+
+    private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
+        seleccionarFila();
+    }//GEN-LAST:event_tblTablaMouseClicked
+
+    private void txtNombreKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtNombreKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtNombreKeyReleased
+
+    private void txtApPaternoKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtApPaternoKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtApPaternoKeyReleased
+
+    private void txtApMaternoKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtApMaternoKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtApMaternoKeyReleased
 
     /**
      * Abre un selector de archivos y muestra la imagen escalada en lblFoto.
