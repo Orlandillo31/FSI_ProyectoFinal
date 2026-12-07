@@ -1,18 +1,355 @@
 package vistas;
 
+import conexion.Conexion2;
+import java.awt.Image;
+import java.io.FileInputStream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import javax.swing.ImageIcon;
+import javax.swing.JOptionPane;
+
 /**
- * Catálogo de alimentos con imagen e información nutricional (consultar, insertar, actualizar y eliminar).
+ * Catálogo de alimentos con imagen e información nutricional (consultar,
+ * insertar, actualizar y eliminar).
  */
 public class JF_Alimentos extends javax.swing.JFrame {
 
-    /** Archivo de imagen seleccionado (para guardarlo en la columna BLOB de la BD). */
+    /**
+     * Archivo de imagen seleccionado (para guardarlo en la columna BLOB de la
+     * BD).
+     */
     private java.io.File archivoImagen;
+    private Conexion2 cnx;
+    private boolean fotoQuitada = false;
+    private String numeroConsecutivo = "001";
 
     /**
      * Creates new form FrmAlimentos
      */
     public JF_Alimentos() {
         initComponents();
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+        }
+        cargarTabla("");
+        nuevoRegistro();
+    }
+
+    // Consulta a la BD qué número consecutivo sigue (ej. "021")
+    public void calcularConsecutivo() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_alimento, 5) AS UNSIGNED)), 0) FROM alimentos");
+        int numero = 1;
+        if (!maxStr.equals("")) {
+            numero = Integer.parseInt(maxStr) + 1;
+        }
+        String numTexto = "" + numero;
+        while (numTexto.length() < 3) {
+            numTexto = "0" + numTexto;
+        }
+        numeroConsecutivo = numTexto;
+    }
+
+    // Arma el ID en vivo con las 3 primeras letras del nombre (ej. MAN-060)
+    public void actualizarIdEnVivo() {
+        if (tblTabla.getSelectedRow() != -1) {
+            return;
+        }
+
+        String nom = txtNombre.getText().trim().toUpperCase();
+        String prefijo = "ALI";
+        if (nom.length() >= 3) {
+            prefijo = nom.substring(0, 3);
+        }
+
+        txtIdAlimento.setText(prefijo + "-" + numeroConsecutivo);
+    }
+
+    // Convierte el texto del combo (ej. "Grasas") a su código real (ej. "GRA-08")
+    public String obtenerIdCategoria() {
+        String cat = cmbCategoria.getSelectedItem().toString();
+        String idCat = cnx.obtenerDato("SELECT id_categoria FROM categorias_alimentos WHERE nombre = '" + cat + "'");
+        if (idCat.equals("")) {
+            idCat = cnx.obtenerDato("SELECT id_categoria FROM categorias WHERE nombre = '" + cat + "'");
+        }
+        return idCat;
+    }
+
+    // Llena la tabla con los datos nutricionales
+    public void cargarTabla(String buscar) {
+        String sql = "SELECT id_alimento AS ID, nombre AS Nombre, id_categoria AS Categoría, "
+                + "porcion_g AS `Porción (g)`, calorias AS Kcal, "
+                + "proteinas_g AS Proteínas, carbohidratos_g AS `Carbohid.`, grasas_g AS Grasas "
+                + "FROM alimentos ";
+
+        if (!buscar.equals("")) {
+            sql = sql + "WHERE nombre LIKE '%" + buscar + "%' "
+                    + "OR id_categoria LIKE '%" + buscar + "%' ";
+        }
+
+        sql = sql + "ORDER BY id_alimento";
+        cnx.entablar(sql, tblTabla, 11, 23, 15, 11, 10, 10, 10, 10);
+    }
+
+    // Al dar clic en una fila, carga todos los campos y la imagen del alimento
+    public void seleccionarFila() {
+        int fila = tblTabla.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+
+        String id = tblTabla.getValueAt(fila, 0).toString();
+        String sql = "SELECT * FROM alimentos WHERE id_alimento = ?";
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ResultSet rs = ps.executeQuery();
+
+            if (rs.next()) {
+                txtIdAlimento.setText(rs.getString("id_alimento"));
+                txtNombre.setText(rs.getString("nombre"));
+                String idCat = rs.getString("id_categoria");
+                String nomCat = cnx.obtenerDato("SELECT nombre FROM categorias_alimentos WHERE id_categoria = '" + idCat + "'");
+                if (nomCat.equals("")) {
+                    nomCat = cnx.obtenerDato("SELECT nombre FROM categorias WHERE id_categoria = '" + idCat + "'");
+                }
+                if (!nomCat.equals("")) {
+                    cmbCategoria.setSelectedItem(nomCat);
+                }
+                txtPorcion.setText(rs.getString("porcion_g"));
+                txtUnidad.setText(rs.getString("unidad"));
+                txtCalorias.setText(rs.getString("calorias"));
+                txtProteinas.setText(rs.getString("proteinas_g"));
+                txtCarbohidratos.setText(rs.getString("carbohidratos_g"));
+                txtGrasas.setText(rs.getString("grasas_g"));
+                txtFibra.setText(rs.getString("fibra_g"));
+
+                archivoImagen = null;
+                fotoQuitada = false;
+                byte[] fotoBytes = rs.getBytes("imagen");
+                if (fotoBytes != null) {
+                    ImageIcon icono = new ImageIcon(fotoBytes);
+                    Image img = icono.getImage().getScaledInstance(lblFoto.getWidth(), lblFoto.getHeight(), Image.SCALE_SMOOTH);
+                    lblFoto.setText("");
+                    lblFoto.setIcon(new ImageIcon(img));
+                } else {
+                    lblFoto.setIcon(null);
+                    lblFoto.setText("Sin imagen");
+                }
+            }
+            rs.close();
+            ps.close();
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar alimento: " + e.getMessage());
+        }
+    }
+
+    // Prepara el formulario para un alimento nuevo
+    public void nuevoRegistro() {
+        limpiarCampos();
+        calcularConsecutivo();
+        actualizarIdEnVivo();
+        txtNombre.requestFocus();
+    }
+
+    // Limpia todas las cajas de texto y la imagen
+    public void limpiarCampos() {
+        txtIdAlimento.setText("");
+        txtNombre.setText("");
+        cmbCategoria.setSelectedIndex(0);
+        txtPorcion.setText("");
+        txtUnidad.setText("");
+        txtCalorias.setText("");
+        txtProteinas.setText("");
+        txtCarbohidratos.setText("");
+        txtGrasas.setText("");
+        txtFibra.setText("");
+        quitarImagen();
+        fotoQuitada = false;
+        tblTabla.clearSelection();
+    }
+
+    // Revisa que los datos obligatorios estén llenos
+    public boolean validarCampos() {
+        if (txtNombre.getText().trim().equals("")
+                || txtPorcion.getText().trim().equals("")
+                || txtCalorias.getText().trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Por favor llena al menos Nombre, Porción (g) y Calorías.");
+            return false;
+        }
+        return true;
+    }
+
+    // Inserta un nuevo alimento en la base de datos
+    public void guardarAlimento() {
+        if (!validarCampos()) {
+            return;
+        }
+
+        String id = txtIdAlimento.getText().trim();
+        String nombre = txtNombre.getText().trim();
+        String categoria = obtenerIdCategoria();
+        String unidad = txtUnidad.getText().trim();
+
+        String sql = "INSERT INTO alimentos (id_alimento, nombre, id_categoria, porcion_g, unidad, "
+                + "calorias, proteinas_g, carbohidratos_g, grasas_g, fibra_g, imagen) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try {
+            double porcion = Double.parseDouble(txtPorcion.getText().trim());
+            double calorias = Double.parseDouble(txtCalorias.getText().trim());
+            double proteinas = txtProteinas.getText().trim().equals("") ? 0 : Double.parseDouble(txtProteinas.getText().trim());
+            double carbohidratos = txtCarbohidratos.getText().trim().equals("") ? 0 : Double.parseDouble(txtCarbohidratos.getText().trim());
+            double grasas = txtGrasas.getText().trim().equals("") ? 0 : Double.parseDouble(txtGrasas.getText().trim());
+            double fibra = txtFibra.getText().trim().equals("") ? 0 : Double.parseDouble(txtFibra.getText().trim());
+
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, id);
+            ps.setString(2, nombre);
+            ps.setString(3, categoria);
+            ps.setDouble(4, porcion);
+            ps.setString(5, unidad.equals("") ? "1 porción" : unidad);
+            ps.setDouble(6, calorias);
+            ps.setDouble(7, proteinas);
+            ps.setDouble(8, carbohidratos);
+            ps.setDouble(9, grasas);
+            ps.setDouble(10, fibra);
+
+            if (archivoImagen != null) {
+                FileInputStream fis = new FileInputStream(archivoImagen);
+                ps.setBinaryStream(11, fis, (int) archivoImagen.length());
+            } else {
+                ps.setNull(11, java.sql.Types.LONGVARBINARY);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Alimento guardado correctamente con ID: " + id);
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Porción, calorías y nutrientes deben ser valores numéricos.");
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al guardar alimento: " + e.getMessage());
+        }
+    }
+
+    // Actualiza el alimento seleccionado
+    public void actualizarAlimento() {
+        String id = txtIdAlimento.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un alimento de la tabla.");
+            return;
+        }
+        if (!validarCampos()) {
+            return;
+        }
+
+        String nombre = txtNombre.getText().trim();
+        String categoria = obtenerIdCategoria();
+        String unidad = txtUnidad.getText().trim();
+
+        String sql;
+        if (archivoImagen != null || fotoQuitada) {
+            sql = "UPDATE alimentos SET nombre=?, id_categoria=?, porcion_g=?, unidad=?, "
+                    + "calorias=?, proteinas_g=?, carbohidratos_g=?, grasas_g=?, fibra_g=?, imagen=? "
+                    + "WHERE id_alimento=?";
+        } else {
+            sql = "UPDATE alimentos SET nombre=?, id_categoria=?, porcion_g=?, unidad=?, "
+                    + "calorias=?, proteinas_g=?, carbohidratos_g=?, grasas_g=?, fibra_g=? "
+                    + "WHERE id_alimento=?";
+        }
+
+        try {
+            double porcion = Double.parseDouble(txtPorcion.getText().trim());
+            double calorias = Double.parseDouble(txtCalorias.getText().trim());
+            double proteinas = txtProteinas.getText().trim().equals("") ? 0 : Double.parseDouble(txtProteinas.getText().trim());
+            double carbohidratos = txtCarbohidratos.getText().trim().equals("") ? 0 : Double.parseDouble(txtCarbohidratos.getText().trim());
+            double grasas = txtGrasas.getText().trim().equals("") ? 0 : Double.parseDouble(txtGrasas.getText().trim());
+            double fibra = txtFibra.getText().trim().equals("") ? 0 : Double.parseDouble(txtFibra.getText().trim());
+
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+
+            ps.setString(1, nombre);
+            ps.setString(2, categoria);
+            ps.setDouble(3, porcion);
+            ps.setString(4, unidad.equals("") ? "1 porción" : unidad);
+            ps.setDouble(5, calorias);
+            ps.setDouble(6, proteinas);
+            ps.setDouble(7, carbohidratos);
+            ps.setDouble(8, grasas);
+            ps.setDouble(9, fibra);
+
+            if (archivoImagen != null || fotoQuitada) {
+                if (archivoImagen != null) {
+                    FileInputStream fis = new FileInputStream(archivoImagen);
+                    ps.setBinaryStream(10, fis, (int) archivoImagen.length());
+                } else {
+                    ps.setNull(10, java.sql.Types.LONGVARBINARY);
+                }
+                ps.setString(11, id);
+            } else {
+                ps.setString(10, id);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Alimento actualizado correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Porción, calorías y nutrientes deben ser valores numéricos.");
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al actualizar alimento: " + e.getMessage());
+        }
+    }
+
+    // Elimina el alimento seleccionado
+    public void eliminarAlimento() {
+        String id = txtIdAlimento.getText().trim();
+        if (id.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un alimento de la tabla.");
+            return;
+        }
+
+        int resp = JOptionPane.showConfirmDialog(this, "¿Seguro que deseas eliminar el alimento " + id + "?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (resp != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        String sql = "DELETE FROM alimentos WHERE id_alimento = ?";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, id);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Alimento eliminado correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "No se puede eliminar este alimento porque está incluido en algún plan nutricional.");
+        }
+    }
+
+    // Abre la conexión directa con MySQL
+    public Connection conectarBD() throws Exception {
+        String url = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+        return DriverManager.getConnection(url, "root", "");
     }
 
     /**
@@ -129,6 +466,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         lblNombre.setBounds(20, 80, 105, 20);
 
         txtNombre.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtNombre.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtNombreKeyReleased(evt);
+            }
+        });
         pnlDatos.add(txtNombre);
         txtNombre.setBounds(130, 75, 200, 30);
 
@@ -268,6 +610,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnNuevo.setText("Nuevo");
         btnNuevo.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnNuevo.setFocusPainted(false);
+        btnNuevo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnNuevoActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnNuevo);
         btnNuevo.setBounds(20, 385, 110, 36);
 
@@ -277,6 +624,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnGuardar.setText("Guardar");
         btnGuardar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnGuardar.setFocusPainted(false);
+        btnGuardar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnGuardarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnGuardar);
         btnGuardar.setBounds(138, 385, 110, 36);
 
@@ -286,6 +638,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnActualizar.setText("Actualizar");
         btnActualizar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnActualizar.setFocusPainted(false);
+        btnActualizar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnActualizarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnActualizar);
         btnActualizar.setBounds(256, 385, 110, 36);
 
@@ -295,6 +652,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnEliminar.setText("Eliminar");
         btnEliminar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnEliminar.setFocusPainted(false);
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnEliminar);
         btnEliminar.setBounds(374, 385, 110, 36);
 
@@ -304,6 +666,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnLimpiar.setText("Limpiar");
         btnLimpiar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnLimpiar.setFocusPainted(false);
+        btnLimpiar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnLimpiarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnLimpiar);
         btnLimpiar.setBounds(492, 385, 110, 36);
 
@@ -324,6 +691,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         btnBuscar.setText("Buscar");
         btnBuscar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnBuscar.setFocusPainted(false);
+        btnBuscar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnBuscarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnBuscar);
         btnBuscar.setBounds(885, 385, 95, 36);
 
@@ -338,6 +710,11 @@ public class JF_Alimentos extends javax.swing.JFrame {
         ));
         tblTabla.setFillsViewportHeight(true);
         tblTabla.setRowHeight(24);
+        tblTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tblTablaMouseClicked(evt);
+            }
+        });
         scrTabla.setViewportView(tblTabla);
 
         pnlFondo.add(scrTabla);
@@ -360,6 +737,38 @@ public class JF_Alimentos extends javax.swing.JFrame {
     private void btnQuitarFotoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnQuitarFotoActionPerformed
         quitarImagen();
     }//GEN-LAST:event_btnQuitarFotoActionPerformed
+
+    private void btnNuevoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuevoActionPerformed
+        nuevoRegistro();
+    }//GEN-LAST:event_btnNuevoActionPerformed
+
+    private void btnGuardarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarActionPerformed
+        guardarAlimento();
+    }//GEN-LAST:event_btnGuardarActionPerformed
+
+    private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
+        actualizarAlimento();
+    }//GEN-LAST:event_btnActualizarActionPerformed
+
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        eliminarAlimento();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnLimpiarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnLimpiarActionPerformed
+        limpiarCampos();
+    }//GEN-LAST:event_btnLimpiarActionPerformed
+
+    private void btnBuscarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnBuscarActionPerformed
+        cargarTabla(txtBuscar.getText().trim());
+    }//GEN-LAST:event_btnBuscarActionPerformed
+
+    private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
+        seleccionarFila();
+    }//GEN-LAST:event_tblTablaMouseClicked
+
+    private void txtNombreKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtNombreKeyReleased
+        actualizarIdEnVivo();
+    }//GEN-LAST:event_txtNombreKeyReleased
 
     /**
      * Abre un selector de archivos y muestra la imagen escalada en lblFoto.
