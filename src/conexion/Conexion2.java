@@ -338,6 +338,25 @@ public class Conexion2 {
         }
         return resultado;
     }
+    
+    public static class ItemCombo {
+        private String id;
+        private String nombre;
+
+        public ItemCombo(String id, String nombre) {
+            this.id = id;
+            this.nombre = nombre;
+        }
+
+        public String getId() {
+            return id;
+        }
+
+        @Override
+        public String toString() {
+            return nombre; // Lo que se muestra en el combo
+        }
+    }
 
     //--------------------------------------------------------------------------
     //-------- llama a un procedimiento almacenado  y
@@ -442,26 +461,6 @@ public class Conexion2 {
         g2.dispose();
 
         return imagenEscalada;
-    }
-
-    public class ItemCombo {
-
-        private final String id;
-        private final String descripcion;
-
-        public ItemCombo(String id, String descripcion) {
-            this.id = id;
-            this.descripcion = descripcion;
-        }
-
-        public String getId() {
-            return id;
-        }
-
-        @Override
-        public String toString() {
-            return descripcion;
-        }
     }
 
 }

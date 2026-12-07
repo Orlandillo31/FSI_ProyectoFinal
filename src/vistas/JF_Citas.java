@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.time.LocalDate;
 import javax.swing.JComboBox;
 import javax.swing.JOptionPane;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Agenda de citas entre pacientes y nutriólogos (consultar, insertar,
@@ -38,6 +39,10 @@ public class JF_Citas extends javax.swing.JFrame {
             configurarModoPaciente();
         } else {
             nuevoRegistro();
+            // Si entró un nutriólogo, lo preseleccionamos en el combo
+            if (rolUsuario.equalsIgnoreCase("Nutriólogo") || rolUsuario.equalsIgnoreCase("Nutriologo")) {
+                seleccionarEnCombo(cmbNutriologo, idSesion);
+            }
         }
     }
 
@@ -59,6 +64,7 @@ public class JF_Citas extends javax.swing.JFrame {
         txtMotivo.setEnabled(false);
         txtBuscar.setEnabled(false);
         btnBuscar.setEnabled(false);
+        seleccionarEnCombo(cmbPaciente, idSesion);
     }
 
     public Connection conectarBD() throws Exception {
@@ -66,29 +72,32 @@ public class JF_Citas extends javax.swing.JFrame {
         return DriverManager.getConnection(url, "root", "");
     }
 
+    // Llena los combos usando ItemCombo
     public void cargarCombos() {
         try {
             Connection cn = conectarBD();
 
-            // Cargar pacientes
-            cmbPaciente.removeAllItems();
+            // Cargar pacientes como ItemCombo sin tocar el Design
+            javax.swing.DefaultComboBoxModel modeloPac = new javax.swing.DefaultComboBoxModel();
             PreparedStatement psPac = cn.prepareStatement(
                     "SELECT id_paciente, CONCAT(nombre, ' ', ap_paterno, ' ', IFNULL(ap_materno, '')) AS nom FROM pacientes ORDER BY nombre");
             ResultSet rsPac = psPac.executeQuery();
             while (rsPac.next()) {
-                cmbPaciente.addItem(rsPac.getString("id_paciente") + " - " + rsPac.getString("nom"));
+                modeloPac.addElement(new ItemCombo(rsPac.getString("id_paciente"), rsPac.getString("nom").trim()));
             }
+            cmbPaciente.setModel(modeloPac);
             rsPac.close();
             psPac.close();
 
-            // Cargar nutriólogos (rol NUT-02)
-            cmbNutriologo.removeAllItems();
+            // Cargar nutriólogos activos (rol NUT-02) como ItemCombo
+            javax.swing.DefaultComboBoxModel modeloNut = new javax.swing.DefaultComboBoxModel();
             PreparedStatement psNut = cn.prepareStatement(
                     "SELECT id_usuario, CONCAT(nombre, ' ', apellidos) AS nom FROM usuarios WHERE id_rol = 'NUT-02' AND estado = 'Activo' ORDER BY nombre");
             ResultSet rsNut = psNut.executeQuery();
             while (rsNut.next()) {
-                cmbNutriologo.addItem(rsNut.getString("id_usuario") + " - " + rsNut.getString("nom"));
+                modeloNut.addElement(new ItemCombo(rsNut.getString("id_usuario"), rsNut.getString("nom").trim()));
             }
+            cmbNutriologo.setModel(modeloNut);
             rsNut.close();
             psNut.close();
 
@@ -98,12 +107,15 @@ public class JF_Citas extends javax.swing.JFrame {
         }
     }
 
-    public void seleccionarEnCombo(javax.swing.JComboBox<String> combo, String idBuscado) {
+    public void seleccionarEnCombo(javax.swing.JComboBox combo, String idBuscado) {
         for (int i = 0; i < combo.getItemCount(); i++) {
-            String item = combo.getItemAt(i);
-            if (item.startsWith(idBuscado + " - ")) {
-                combo.setSelectedIndex(i);
-                return;
+            Object obj = combo.getItemAt(i);
+            if (obj instanceof ItemCombo) {
+                ItemCombo item = (ItemCombo) obj;
+                if (item.getId().equals(idBuscado)) {
+                    combo.setSelectedIndex(i);
+                    return;
+                }
             }
         }
     }
@@ -122,41 +134,80 @@ public class JF_Citas extends javax.swing.JFrame {
         txtIdCita.setText("CIT-" + texto);
     }
 
-    // Llena la tabla combinando citas, pacientes y nutriólogos
+    // Llena la tabla usando la vista agenda_citas
     public void cargarTabla(String desde, String hasta, String estado, String buscar) {
-        String sql = "SELECT c.id_cita AS ID, "
-                + "CONCAT(p.nombre, ' ', p.ap_paterno) AS Paciente, "
-                + "CONCAT(u.nombre, ' ', u.apellidos) AS Nutriólogo, "
-                + "c.fecha AS Fecha, TIME_FORMAT(c.hora, '%H:%i') AS Hora, "
-                + "c.tipo AS Tipo, c.estado AS Estado "
-                + "FROM citas c "
-                + "INNER JOIN pacientes p ON p.id_paciente = c.id_paciente "
-                + "INNER JOIN usuarios u ON u.id_usuario = c.id_nutriologo "
+        String sql = "SELECT id_cita AS ID, "
+                + "paciente AS Paciente, "
+                + "nutriologo AS Nutriólogo, "
+                + "fecha AS Fecha, "
+                + "TIME_FORMAT(hora, '%H:%i') AS Hora, "
+                + "tipo AS Tipo, "
+                + "estado AS Estado "
+                + "FROM agenda_citas "
                 + "WHERE 1=1 ";
 
-        // Filtro de seguridad si entró un Paciente
+        // Filtro de seguridad obligatorio si entró un Paciente: solo sus citas
         if (rolUsuario.equalsIgnoreCase("Paciente")) {
-            sql = sql + "AND c.id_paciente = '" + idSesion + "' ";
+            sql = sql + "AND id_cita IN (SELECT id_cita FROM citas WHERE id_paciente = '" + idSesion + "') ";
         }
 
         if (!desde.equals("")) {
-            sql = sql + "AND c.fecha >= '" + desde + "' ";
+            sql = sql + "AND fecha >= '" + desde + "' ";
         }
         if (!hasta.equals("")) {
-            sql = sql + "AND c.fecha <= '" + hasta + "' ";
+            sql = sql + "AND fecha <= '" + hasta + "' ";
         }
         if (!estado.equals("Todas") && !estado.equals("")) {
-            sql = sql + "AND c.estado = '" + estado + "' ";
+            sql = sql + "AND estado = '" + estado + "' ";
         }
         if (!buscar.equals("")) {
-            sql = sql + "AND (p.nombre LIKE '%" + buscar + "%' "
-                    + "OR p.ap_paterno LIKE '%" + buscar + "%' "
-                    + "OR u.nombre LIKE '%" + buscar + "%') ";
+            sql = sql + "AND (paciente LIKE '%" + buscar + "%' "
+                    + "OR nutriologo LIKE '%" + buscar + "%' "
+                    + "OR id_cita LIKE '%" + buscar + "%') ";
         }
 
-        sql = sql + "ORDER BY c.fecha DESC, c.hora ASC";
+        sql = sql + "ORDER BY fecha DESC, hora ASC";
         cnx.entablar(sql, tblTabla, 10, 22, 22, 12, 9, 13, 12);
         lblTotalCitas.setText("Citas encontradas: " + tblTabla.getRowCount());
+    }
+
+    // Usa el procedimiento almacenado citas_por_nutriologo(pid_nutriologo, pfecha)
+    public void cargarAgendaNutriologoHoy(String idNutriologo, String nombreNutriologo, String fecha) {
+        DefaultTableModel modelo = new DefaultTableModel(
+                new Object[]{"ID", "Paciente", "Nutriólogo", "Fecha", "Hora", "Tipo", "Estado"}, 0);
+
+        try {
+            Connection cn = conectarBD();
+            CallableStatement cs = cn.prepareCall("{CALL citas_por_nutriologo(?, ?)}");
+            cs.setString(1, idNutriologo);
+            cs.setString(2, fecha);
+            ResultSet rs = cs.executeQuery();
+
+            while (rs.next()) {
+                String hora = rs.getString("hora");
+                if (hora != null && hora.length() >= 5) {
+                    hora = hora.substring(0, 5);
+                }
+                modelo.addRow(new Object[]{
+                    rs.getString("id_cita"),
+                    rs.getString("paciente"),
+                    nombreNutriologo,
+                    fecha,
+                    hora,
+                    rs.getString("tipo"),
+                    rs.getString("estado")
+                });
+            }
+
+            rs.close();
+            cs.close();
+            cn.close();
+
+            tblTabla.setModel(modelo);
+            lblTotalCitas.setText("Citas del nutriólogo hoy: " + tblTabla.getRowCount());
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al consultar agenda del nutriólogo: " + e.getMessage());
+        }
     }
 
     public void seleccionarFila() {
@@ -168,10 +219,18 @@ public class JF_Citas extends javax.swing.JFrame {
         String idCita = tblTabla.getValueAt(fila, 0).toString();
         try {
             Connection cn = conectarBD();
-            PreparedStatement ps = cn.prepareStatement("SELECT * FROM citas WHERE id_cita = ?");
-            ps.setString(1, idCita);
-            ResultSet rs = ps.executeQuery();
+            String sql = "SELECT * FROM citas WHERE id_cita = ?";
+            if (rolUsuario.equalsIgnoreCase("Paciente")) {
+                sql = "SELECT * FROM citas WHERE id_cita = ? AND id_paciente = ?";
+            }
 
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, idCita);
+            if (rolUsuario.equalsIgnoreCase("Paciente")) {
+                ps.setString(2, idSesion);
+            }
+
+            ResultSet rs = ps.executeQuery();
             if (rs.next()) {
                 txtIdCita.setText(rs.getString("id_cita"));
                 seleccionarEnCombo(cmbPaciente, rs.getString("id_paciente"));
@@ -197,6 +256,9 @@ public class JF_Citas extends javax.swing.JFrame {
     }
 
     public void nuevoRegistro() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            return;
+        }
         limpiarCampos();
         generarSiguienteId();
         txtFecha.setText(LocalDate.now().toString());
@@ -222,6 +284,10 @@ public class JF_Citas extends javax.swing.JFrame {
     }
 
     public boolean validarCampos() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para crear o modificar citas.");
+            return false;
+        }
         if (txtFecha.getText().trim().equals("") || txtCosto.getText().trim().equals("")) {
             JOptionPane.showMessageDialog(this, "Por favor captura la fecha (aaaa-mm-dd) y el costo.");
             return false;
@@ -272,12 +338,12 @@ public class JF_Citas extends javax.swing.JFrame {
     }
 
     public void actualizarCita() {
+        if (!validarCampos()) {
+            return;
+        }
         String idCita = txtIdCita.getText().trim();
         if (idCita.equals("")) {
             JOptionPane.showMessageDialog(this, "Selecciona primero una cita de la tabla.");
-            return;
-        }
-        if (!validarCampos()) {
             return;
         }
 
@@ -318,6 +384,11 @@ public class JF_Citas extends javax.swing.JFrame {
 
     // Cancela la cita usando el procedimiento almacenado cancelar_cita
     public void cancelarCita() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para cancelar citas desde esta ventana.");
+            return;
+        }
+
         String idCita = txtIdCita.getText().trim();
         if (idCita.equals("")) {
             JOptionPane.showMessageDialog(this, "Selecciona primero una cita de la tabla.");
@@ -784,7 +855,20 @@ public class JF_Citas extends javax.swing.JFrame {
         String hoy = LocalDate.now().toString();
         txtFiltroDesde.setText(hoy);
         txtFiltroHasta.setText(hoy);
-        cargarTabla(hoy, hoy, "Todas", "");
+
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            cargarTabla(hoy, hoy, "Todas", "");
+        } else {
+            // Saca el ID y nombre del nutriólogo seleccionado (sirve tanto con ItemCombo como con texto)
+            Object sel = cmbNutriologo.getSelectedItem();
+            if (sel != null) {
+                String idNut = (sel instanceof ItemCombo) ? ((ItemCombo) sel).getId() : sel.toString().split(" - ")[0];
+                String nomNut = (sel instanceof ItemCombo) ? sel.toString() : sel.toString().split(" - ")[1];
+                cargarAgendaNutriologoHoy(idNut, nomNut, hoy);
+            } else {
+                cargarTabla(hoy, hoy, "Todas", "");
+            }
+        }
     }//GEN-LAST:event_btnCitasHoyActionPerformed
 
     private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
