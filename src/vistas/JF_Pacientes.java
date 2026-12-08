@@ -22,6 +22,7 @@ public class JF_Pacientes extends javax.swing.JFrame {
     private String numeroConsecutivo = "001";
     private String rolUsuario = "";
     private String idPacienteSesion = "";
+     
     
     public JF_Pacientes(String rol, String idPaciente) {
         initComponents();
@@ -803,6 +804,8 @@ public class JF_Pacientes extends javax.swing.JFrame {
 
     private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
         actualizarPaciente();
+        limpiarCampos();
+        JOptionPane.showMessageDialog(this, "Se actualizaron los datos correctamente");
     }//GEN-LAST:event_btnActualizarActionPerformed
 
     private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
