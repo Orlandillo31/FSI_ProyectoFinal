@@ -208,7 +208,7 @@ public class JF_Usuarios extends javax.swing.JFrame {
         return true;
     }
 
-    // Guarda un nuevo usuario en la base de datos
+    // Guarda un nuevo usuario en la base de datos (y en pacientes si el rol es Paciente)
     public void guardarUsuario() {
         if (!validarCampos()) {
             return;
@@ -253,6 +253,41 @@ public class JF_Usuarios extends javax.swing.JFrame {
 
             ps.executeUpdate();
             ps.close();
+
+            // Si el rol es Paciente, guardamos los datos compartidos en la tabla pacientes
+            if (idRol.equals("PAC-04")) {
+                String apPaterno = apellidos;
+                String apMaterno = null;
+                int espacio = apellidos.indexOf(" ");
+                if (espacio != -1) {
+                    apPaterno = apellidos.substring(0, espacio).trim();
+                    apMaterno = apellidos.substring(espacio + 1).trim();
+                }
+
+                String sqlPac = "INSERT INTO pacientes (id_paciente, id_usuario, nombre, ap_paterno, ap_materno, "
+                        + "fecha_nacimiento, sexo, telefono, correo, foto) "
+                        + "VALUES (?, ?, ?, ?, ?, '2000-01-01', 'Femenino', ?, ?, ?)";
+
+                PreparedStatement psPac = cn.prepareStatement(sqlPac);
+                psPac.setString(1, id);
+                psPac.setString(2, id);
+                psPac.setString(3, nombre);
+                psPac.setString(4, apPaterno);
+                psPac.setString(5, apMaterno);
+                psPac.setString(6, telefono.equals("") ? null : telefono);
+                psPac.setString(7, correo);
+
+                if (archivoImagen != null) {
+                    FileInputStream fisPac = new FileInputStream(archivoImagen);
+                    psPac.setBinaryStream(8, fisPac, (int) archivoImagen.length());
+                } else {
+                    psPac.setNull(8, java.sql.Types.LONGVARBINARY);
+                }
+
+                psPac.executeUpdate();
+                psPac.close();
+            }
+
             cn.close();
 
             JOptionPane.showMessageDialog(this, "Usuario guardado correctamente con ID: " + id);

@@ -316,7 +316,8 @@ public class JF_Citas extends javax.swing.JFrame {
 
         try {
             Connection cn = conectarBD();
-            CallableStatement cs = cn.prepareCall("{CALL agendar_cita(?, ?, ?, ?, ?, ?, ?, ?)}");
+            // 10 signos de interrogación (8 IN + 2 OUT)
+            CallableStatement cs = cn.prepareCall("{CALL agendar_cita(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)}");
             cs.setString(1, idCita);
             cs.setString(2, pac.getId());
             cs.setString(3, nut.getId());
@@ -325,15 +326,26 @@ public class JF_Citas extends javax.swing.JFrame {
             cs.setString(6, tipo);
             cs.setFloat(7, costo);
             cs.setString(8, motivo);
+
+            // Registrar los parámetros de salida
+            cs.registerOutParameter(9, java.sql.Types.INTEGER);
+            cs.registerOutParameter(10, java.sql.Types.VARCHAR);
+
             cs.execute();
+
+            int estado = cs.getInt(9);
+            String mensaje = cs.getString(10);
+
             cs.close();
             cn.close();
 
-            JOptionPane.showMessageDialog(this, "Cita agendada correctamente con ID: " + idCita);
-            cargarTabla("", "", "Todas", "");
-            nuevoRegistro();
+            JOptionPane.showMessageDialog(this, mensaje);
+            if (estado == 1) {
+                cargarTabla("", "", "Todas", "");
+                nuevoRegistro();
+            }
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "No se pudo agendar la cita (verifica fecha u horario ocupado):\n" + e.getMessage());
+            JOptionPane.showMessageDialog(this, "Error de conexión o ejecución:\n" + e.getMessage());
         }
     }
 
@@ -402,15 +414,22 @@ public class JF_Citas extends javax.swing.JFrame {
 
         try {
             Connection cn = conectarBD();
-            CallableStatement cs = cn.prepareCall("{CALL cancelar_cita(?)}");
+            CallableStatement cs = cn.prepareCall("{CALL cancelar_cita(?, ?, ?)}");
             cs.setString(1, idCita);
+            cs.registerOutParameter(2, java.sql.Types.INTEGER);
+            cs.registerOutParameter(3, java.sql.Types.VARCHAR);
             cs.execute();
+
+            int estado = cs.getInt(2);
+            String mensaje = cs.getString(3);
             cs.close();
             cn.close();
 
-            JOptionPane.showMessageDialog(this, "Cita marcada como Cancelada.");
-            cargarTabla("", "", "Todas", "");
-            nuevoRegistro();
+            JOptionPane.showMessageDialog(this, mensaje);
+            if (estado == 1) {
+                cargarTabla("", "", "Todas", "");
+                nuevoRegistro();
+            }
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Error al cancelar cita: " + e.getMessage());
         }
