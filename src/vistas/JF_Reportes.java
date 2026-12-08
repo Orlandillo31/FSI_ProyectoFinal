@@ -1,15 +1,217 @@
 package vistas;
 
+import conexion.Conexion2;
+import java.time.LocalDate;
+import javax.swing.JOptionPane;
+
 /**
- * Reportes y estadísticas: consultas con agrupamiento/cálculos y reportes de Jaspersoft con parámetros.
+ * Reportes y estadísticas: consultas con agrupamiento/cálculos y reportes de
+ * Jaspersoft con parámetros.
  */
 public class JF_Reportes extends javax.swing.JFrame {
 
-    /**
-     * Creates new form FrmReportes
-     */
-    public JF_Reportes() {
+    private Conexion2 cnx;
+    private String rolUsuario = "";
+    private String idSesion = "";
+
+    public JF_Reportes(String rol, String idUsuario) {
         initComponents();
+        this.rolUsuario = rol;
+        this.idSesion = idUsuario;
+
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+            return;
+        }
+
+        if (esNutriologo()) {
+            lblSubtitulo.setText("Estadísticas clínicas y resumen de tus pacientes atendidos");
+        } else {
+            lblSubtitulo.setText("Consultas agrupadas, cálculos generales e ingresos de la clínica");
+        }
+
+        cargarTarjetasResumen();
+        ejecutarConsulta();
+    }
+    
+    private boolean esNutriologo() {
+        return rolUsuario.equalsIgnoreCase("Nutriólogo")
+                || rolUsuario.equalsIgnoreCase("Nutriologo");
+    }
+
+    // Llena las 4 tarjetas superiores con COUNT, AVG y SUM del mes actual
+    public void cargarTarjetasResumen() {
+        LocalDate hoy = LocalDate.now();
+        String inicioMes = hoy.withDayOfMonth(1).toString();
+        String finMes = hoy.withDayOfMonth(hoy.lengthOfMonth()).toString();
+
+        String filtroNutCitas = "";
+        String filtroNutPacientes = "";
+        String filtroNutImc = "";
+
+        if (esNutriologo()) {
+            filtroNutCitas = " AND id_nutriologo = '" + idSesion + "'";
+            filtroNutPacientes = " WHERE id_paciente IN (SELECT DISTINCT id_paciente FROM citas WHERE id_nutriologo = '" + idSesion + "')";
+            filtroNutImc = " WHERE id_paciente IN (SELECT DISTINCT id_paciente FROM citas WHERE id_nutriologo = '" + idSesion + "')";
+        }
+
+        // 1. Pacientes registrados (COUNT)
+        String totalPacientes = cnx.obtenerDato(
+                "SELECT COUNT(*) FROM pacientes" + filtroNutPacientes);
+        lblValorPacientes.setText(totalPacientes.equals("") ? "0" : totalPacientes);
+
+        // 2. Citas este mes (COUNT)
+        String citasMes = cnx.obtenerDato(
+                "SELECT COUNT(*) FROM citas WHERE fecha BETWEEN '" + inicioMes + "' AND '" + finMes + "'" + filtroNutCitas);
+        lblValorCitasMes.setText(citasMes.equals("") ? "0" : citasMes);
+
+        // 3. IMC promedio (AVG sobre la vista evolucion_paciente)
+        String imcPromedio = cnx.obtenerDato(
+                "SELECT IFNULL(ROUND(AVG(imc), 1), 0) FROM evolucion_paciente" + filtroNutImc);
+        lblValorImcPromedio.setText(imcPromedio.equals("") ? "0" : imcPromedio);
+
+        // 4. Ingresos del mes en citas completadas (SUM)
+        String ingresosMes = cnx.obtenerDato(
+                "SELECT IFNULL(ROUND(SUM(costo), 2), 0) FROM citas "
+                + "WHERE estado = 'Completada' AND fecha BETWEEN '" + inicioMes + "' AND '" + finMes + "'" + filtroNutCitas);
+        lblValorIngresos.setText("$" + (ingresosMes.equals("") ? "0" : ingresosMes));
+    }
+
+    // Ejecuta la consulta agrupada seleccionada en cmbConsulta aplicando el rango de fechas
+    public void ejecutarConsulta() {
+        String opcion = cmbConsulta.getSelectedItem().toString();
+        String desde = txtDesde.getText().trim();
+        String hasta = txtHasta.getText().trim();
+
+        String sql = "";
+        int[] anchos = {34, 22, 22, 22};
+
+        switch (opcion) {
+            case "Citas por mes":
+                sql = "SELECT DATE_FORMAT(fecha, '%Y-%m') AS Mes, "
+                        + "COUNT(*) AS 'Total citas', "
+                        + "ROUND(AVG(costo), 2) AS 'Costo promedio ($)', "
+                        + "ROUND(SUM(CASE WHEN estado = 'Completada' THEN costo ELSE 0 END), 2) AS 'Ingresos cobrados ($)' "
+                        + "FROM citas WHERE 1=1 ";
+                if (esNutriologo()) {
+                    sql += "AND id_nutriologo = '" + idSesion + "' ";
+                }
+                if (!desde.equals("")) {
+                    sql += "AND fecha >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND fecha <= '" + hasta + "' ";
+                }
+                sql += "GROUP BY DATE_FORMAT(fecha, '%Y-%m') ORDER BY Mes DESC";
+                anchos = new int[]{24, 22, 27, 27};
+                break;
+
+            case "Citas por estado":
+                sql = "SELECT estado AS Estado, "
+                        + "COUNT(*) AS Cantidad, "
+                        + "ROUND(AVG(costo), 2) AS 'Tarifa promedio ($)', "
+                        + "ROUND(SUM(costo), 2) AS 'Monto total ($)' "
+                        + "FROM citas WHERE 1=1 ";
+                if (esNutriologo()) {
+                    sql += "AND id_nutriologo = '" + idSesion + "' ";
+                }
+                if (!desde.equals("")) {
+                    sql += "AND fecha >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND fecha <= '" + hasta + "' ";
+                }
+                sql += "GROUP BY estado ORDER BY Cantidad DESC";
+                anchos = new int[]{28, 20, 26, 26};
+                break;
+
+            case "Pacientes por nutriólogo":
+                sql = "SELECT CONCAT(u.nombre, ' ', u.apellidos) AS Nutriólogo, "
+                        + "COUNT(DISTINCT c.id_paciente) AS 'Pacientes atendidos', "
+                        + "COUNT(c.id_cita) AS 'Total citas', "
+                        + "COUNT(DISTINCT pl.id_plan) AS 'Planes activos' "
+                        + "FROM usuarios u "
+                        + "LEFT JOIN citas c ON c.id_nutriologo = u.id_usuario ";
+                if (!desde.equals("")) {
+                    sql += "AND c.fecha >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND c.fecha <= '" + hasta + "' ";
+                }
+                sql += "LEFT JOIN planes_alimenticios pl ON pl.id_nutriologo = u.id_usuario "
+                        + "WHERE u.id_rol = 'NUT-02' ";
+                if (esNutriologo()) {
+                    sql += "AND u.id_usuario = '" + idSesion + "' ";
+                }
+                sql += "GROUP BY u.id_usuario, u.nombre, u.apellidos ORDER BY `Pacientes atendidos` DESC";
+                anchos = new int[]{36, 22, 20, 22};
+                break;
+
+            case "Promedio de IMC por paciente":
+                sql = "SELECT paciente AS Paciente, "
+                        + "COUNT(*) AS Consultas, "
+                        + "ROUND(AVG(peso_kg), 1) AS 'Peso prom. (kg)', "
+                        + "ROUND(AVG(imc), 1) AS 'IMC promedio' "
+                        + "FROM evolucion_paciente WHERE 1=1 ";
+                if (esNutriologo()) {
+                    sql += "AND id_paciente IN (SELECT DISTINCT id_paciente FROM citas WHERE id_nutriologo = '" + idSesion + "') ";
+                }
+                if (!desde.equals("")) {
+                    sql += "AND fecha >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND fecha <= '" + hasta + "' ";
+                }
+                sql += "GROUP BY id_paciente, paciente ORDER BY `IMC promedio` DESC";
+                anchos = new int[]{38, 18, 22, 22};
+                break;
+
+            case "Alimentos por categoría":
+                sql = "SELECT ca.nombre AS Categoría, "
+                        + "COUNT(a.id_alimento) AS 'Alimentos catálogo', "
+                        + "ROUND(AVG(a.calorias), 1) AS 'Kcal promedio', "
+                        + "IFNULL(ROUND(SUM(dp.porcion_g), 0), 0) AS 'Gramos recetados' "
+                        + "FROM categorias_alimento ca "
+                        + "LEFT JOIN alimentos a ON a.id_categoria = ca.id_categoria "
+                        + "LEFT JOIN detalle_plan dp ON dp.id_alimento = a.id_alimento "
+                        + "LEFT JOIN planes_alimenticios pl ON pl.id_plan = dp.id_plan ";
+                if (!desde.equals("")) {
+                    sql += "AND pl.fecha_inicio >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND pl.fecha_inicio <= '" + hasta + "' ";
+                }
+                if (esNutriologo()) {
+                    sql += "AND pl.id_nutriologo = '" + idSesion + "' ";
+                }
+                sql += "GROUP BY ca.id_categoria, ca.nombre ORDER BY `Alimentos catálogo` DESC";
+                anchos = new int[]{34, 22, 22, 22};
+                break;
+
+            case "Ingresos por nutriólogo":
+                sql = "SELECT CONCAT(u.nombre, ' ', u.apellidos) AS Nutriólogo, "
+                        + "COUNT(c.id_cita) AS 'Citas completadas', "
+                        + "IFNULL(ROUND(AVG(c.costo), 2), 0) AS 'Ticket promedio ($)', "
+                        + "IFNULL(ROUND(SUM(c.costo), 2), 0) AS 'Total generado ($)' "
+                        + "FROM usuarios u "
+                        + "LEFT JOIN citas c ON c.id_nutriologo = u.id_usuario AND c.estado = 'Completada' ";
+                if (!desde.equals("")) {
+                    sql += "AND c.fecha >= '" + desde + "' ";
+                }
+                if (!hasta.equals("")) {
+                    sql += "AND c.fecha <= '" + hasta + "' ";
+                }
+                sql += "WHERE u.id_rol = 'NUT-02' ";
+                if (esNutriologo()) {
+                    sql += "AND u.id_usuario = '" + idSesion + "' ";
+                }
+                sql += "GROUP BY u.id_usuario, u.nombre, u.apellidos ORDER BY `Total generado ($)` DESC";
+                anchos = new int[]{36, 20, 22, 22};
+                break;
+        }
+
+        cnx.entablar(sql, tblResultados, anchos[0], anchos[1], anchos[2], anchos[3]);
     }
 
     /**
@@ -174,7 +376,7 @@ public class JF_Reportes extends javax.swing.JFrame {
         cmbConsulta.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         cmbConsulta.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Citas por mes", "Citas por estado", "Pacientes por nutriólogo", "Promedio de IMC por paciente", "Alimentos por categoría", "Ingresos por nutriólogo" }));
         pnlEstadisticas.add(cmbConsulta);
-        cmbConsulta.setBounds(100, 30, 300, 30);
+        cmbConsulta.setBounds(100, 30, 210, 30);
 
         btnConsultar.setBackground(new java.awt.Color(69, 39, 105));
         btnConsultar.setFont(new java.awt.Font("Segoe UI", 1, 13)); // NOI18N
@@ -182,30 +384,35 @@ public class JF_Reportes extends javax.swing.JFrame {
         btnConsultar.setText("Consultar");
         btnConsultar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnConsultar.setFocusPainted(false);
+        btnConsultar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnConsultarActionPerformed(evt);
+            }
+        });
         pnlEstadisticas.add(btnConsultar);
-        btnConsultar.setBounds(420, 28, 155, 34);
+        btnConsultar.setBounds(770, 30, 155, 34);
 
         lblDesde.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         lblDesde.setForeground(new java.awt.Color(51, 51, 51));
         lblDesde.setText("Desde");
         pnlEstadisticas.add(lblDesde);
-        lblDesde.setBounds(20, 77, 80, 20);
+        lblDesde.setBounds(320, 30, 80, 20);
 
         txtDesde.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         txtDesde.setToolTipText("aaaa-mm-dd");
         pnlEstadisticas.add(txtDesde);
-        txtDesde.setBounds(100, 72, 140, 30);
+        txtDesde.setBounds(400, 30, 140, 30);
 
         lblHasta.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         lblHasta.setForeground(new java.awt.Color(51, 51, 51));
         lblHasta.setText("Hasta");
         pnlEstadisticas.add(lblHasta);
-        lblHasta.setBounds(260, 77, 50, 20);
+        lblHasta.setBounds(560, 30, 50, 20);
 
         txtHasta.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         txtHasta.setToolTipText("aaaa-mm-dd");
         pnlEstadisticas.add(txtHasta);
-        txtHasta.setBounds(310, 72, 140, 30);
+        txtHasta.setBounds(610, 30, 140, 30);
 
         tblResultados.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
         tblResultados.setModel(new javax.swing.table.DefaultTableModel(
@@ -221,10 +428,10 @@ public class JF_Reportes extends javax.swing.JFrame {
         scrResultados.setViewportView(tblResultados);
 
         pnlEstadisticas.add(scrResultados);
-        scrResultados.setBounds(20, 115, 555, 315);
+        scrResultados.setBounds(20, 80, 920, 350);
 
         pnlFondo.add(pnlEstadisticas);
-        pnlEstadisticas.setBounds(20, 190, 600, 450);
+        pnlEstadisticas.setBounds(20, 190, 960, 450);
 
         getContentPane().add(pnlFondo, java.awt.BorderLayout.CENTER);
 
@@ -235,6 +442,10 @@ public class JF_Reportes extends javax.swing.JFrame {
     private void btnRegresarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnRegresarActionPerformed
         this.dispose();
     }//GEN-LAST:event_btnRegresarActionPerformed
+
+    private void btnConsultarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnConsultarActionPerformed
+        ejecutarConsulta();
+    }//GEN-LAST:event_btnConsultarActionPerformed
 
     /**
      * @param args the command line arguments
@@ -258,7 +469,7 @@ public class JF_Reportes extends javax.swing.JFrame {
         /* Create and display the form */
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                new JF_Reportes().setVisible(true);
+                new JF_Reportes("","").setVisible(true);
             }
         });
     }

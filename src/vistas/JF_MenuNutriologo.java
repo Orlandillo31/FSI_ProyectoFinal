@@ -189,7 +189,7 @@ public class JF_MenuNutriologo extends javax.swing.JFrame {
     }//GEN-LAST:event_btnAlimentosActionPerformed
 
     private void btnReportesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnReportesActionPerformed
-        new JF_Reportes().setVisible(true);
+        new JF_Reportes("Nutiologo", "").setVisible(true);
     }//GEN-LAST:event_btnReportesActionPerformed
 
     /**
