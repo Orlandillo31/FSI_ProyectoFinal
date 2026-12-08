@@ -12,6 +12,9 @@ public class JF_Login extends javax.swing.JFrame {
     public static String nombreUsuarioActual;
     public static String rolActual;
 
+    // Intentos fallidos de inicio de sesión (al tercero se cierra el sistema)
+    private int intentos = 0;
+
     public JF_Login() {
 
         initComponents();
@@ -29,7 +32,6 @@ public class JF_Login extends javax.swing.JFrame {
         pnlFondo = new javax.swing.JPanel();
         pnlEncabezado = new javax.swing.JPanel();
         lblLogo = new javax.swing.JLabel();
-        lblEslogan = new javax.swing.JLabel();
         lblIniciar = new javax.swing.JLabel();
         lblUsuario = new javax.swing.JLabel();
         txtUsuario = new javax.swing.JTextField();
@@ -55,13 +57,6 @@ public class JF_Login extends javax.swing.JFrame {
         lblLogo.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
         pnlEncabezado.add(lblLogo);
         lblLogo.setBounds(0, 40, 440, 55);
-
-        lblEslogan.setFont(new java.awt.Font("Segoe UI", 0, 14)); // NOI18N
-        lblEslogan.setForeground(new java.awt.Color(206, 190, 227));
-        lblEslogan.setText("Control nutricional y seguimiento de citas");
-        lblEslogan.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
-        pnlEncabezado.add(lblEslogan);
-        lblEslogan.setBounds(0, 100, 440, 20);
 
         lblIniciar.setFont(new java.awt.Font("Segoe UI", 1, 16)); // NOI18N
         lblIniciar.setForeground(new java.awt.Color(255, 255, 255));
@@ -90,6 +85,11 @@ public class JF_Login extends javax.swing.JFrame {
         lblContrasena.setBounds(60, 285, 320, 20);
 
         txtContrasena.setFont(new java.awt.Font("Segoe UI", 0, 13)); // NOI18N
+        txtContrasena.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                txtContrasenaActionPerformed(evt);
+            }
+        });
         pnlFondo.add(txtContrasena);
         txtContrasena.setBounds(60, 307, 320, 35);
 
@@ -126,15 +126,22 @@ public class JF_Login extends javax.swing.JFrame {
     }// </editor-fold>//GEN-END:initComponents
 
     private void btnIngresarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnIngresarActionPerformed
-        String usuario = txtUsuario.getText();
+        String usuario = txtUsuario.getText().trim();
         String contrasena = new String(txtContrasena.getPassword());
 
+        // 1. Checar  que no estén vacíos
         if (usuario.equals("") || contrasena.equals("")) {
             JOptionPane.showMessageDialog(this, "Escribe tu usuario y contraseña");
             return;
         }
 
-        // Consulta con JOIN: busca el usuario y trae el nombre de su rol
+        // 2. No se permiten comillas simples para que nadie pueda alterar la consulta (inyección SQL), es decir 1 == 1 
+        if (usuario.contains("'") || contrasena.contains("'")) {
+            JOptionPane.showMessageDialog(this, "El usuario y la contraseña no pueden llevar comillas");
+            return;
+        }
+
+        // 3. Consulta con JOIN: busca el usuario y trae el nombre de su rol
         String consulta = "SELECT roles.nombre FROM usuarios "
                 + "INNER JOIN roles ON roles.id_rol = usuarios.id_rol "
                 + "WHERE usuarios.usuario = '" + usuario + "' "
@@ -142,22 +149,36 @@ public class JF_Login extends javax.swing.JFrame {
                 + "AND usuarios.estado = 'Activo'";
         String rol = cnx.obtenerDato(consulta);
 
+        // 4. Si no regresó nada, los datos están mal o el usuario está inactivo
         if (rol.equals("")) {
-            JOptionPane.showMessageDialog(this, "Usuario o contraseña incorrectos");
+            intentos = intentos + 1;
+            if (intentos == 3) {
+                JOptionPane.showMessageDialog(this, "Fallaste 3 intentos, el sistema se cerrará");
+                System.exit(0);
+            }
+            JOptionPane.showMessageDialog(this, "Usuario o contraseña incorrectos\nTe quedan " + (3 - intentos) + " intentos");
             txtContrasena.setText("");
             return;
         }
 
-        // Guardar los datos del usuario para usarlos en otras ventanas
+        // 5. Guardar los datos del usuario para usarlos en otras ventanas
         idUsuarioActual = cnx.buscarDato("usuarios", "id_usuario", "usuario", usuario);
         nombreUsuarioActual = cnx.buscarDato("usuarios", "nombre", "usuario", usuario);
         rolActual = rol;
+        JOptionPane.showMessageDialog(this, "Bienvenido(a) " + nombreUsuarioActual);
 
-        if (rol.equals("Administrador")) {// Abrir el menú según el rol
+        // 6. Abrir el menú según el rol
+        if (rol.equals("Administrador")) {
+            
             new JF_MenuAdministrador().setVisible(true);
-        } else if (rol.equals("Paciente")) {
-            new JF_MenuPaciente(idUsuarioActual).setVisible(true);
-        } else {
+        } 
+        else if (rol.equals("Paciente")) {
+            
+            // El paciente se busca por su id_usuario en la tabla pacientes
+            String idPaciente = cnx.buscarDato("pacientes", "id_paciente", "id_usuario", idUsuarioActual);
+            new JF_MenuPaciente(idPaciente).setVisible(true);
+        } 
+        else {
             new JF_MenuNutriologo().setVisible(true);
         }
         this.dispose();
@@ -166,6 +187,11 @@ public class JF_Login extends javax.swing.JFrame {
     private void btnSalirActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSalirActionPerformed
         System.exit(0);
     }//GEN-LAST:event_btnSalirActionPerformed
+
+    private void txtContrasenaActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_txtContrasenaActionPerformed
+        // Al presionar Enter en la contraseña hace lo mismo que el botón Ingresar
+        btnIngresar.doClick();
+    }//GEN-LAST:event_txtContrasenaActionPerformed
 
     /**
      * @param args the command line arguments
@@ -197,7 +223,6 @@ public class JF_Login extends javax.swing.JFrame {
     private javax.swing.JButton btnIngresar;
     private javax.swing.JButton btnSalir;
     private javax.swing.JLabel lblContrasena;
-    private javax.swing.JLabel lblEslogan;
     private javax.swing.JLabel lblIniciar;
     private javax.swing.JLabel lblLogo;
     private javax.swing.JLabel lblUsuario;
