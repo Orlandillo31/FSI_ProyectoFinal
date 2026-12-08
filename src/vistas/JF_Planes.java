@@ -1,15 +1,546 @@
 package vistas;
 
+import conexion.Conexion2;
+import conexion.Conexion2.ItemCombo;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.time.LocalDate;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.JOptionPane;
 /**
  * Planes alimenticios: encabezado del plan y detalle de alimentos por tiempo de comida.
  */
 public class JF_Planes extends javax.swing.JFrame {
 
-    /**
-     * Creates new form FrmPlanes
-     */
-    public JF_Planes() {
+    private Conexion2 cnx;
+    private String rolUsuario = "";
+    private String idSesion = "";
+    
+    public JF_Planes(String rol, String idUsuario) {
         initComponents();
+        this.rolUsuario = rol;
+        this.idSesion = idUsuario;
+
+        cnx = new Conexion2();
+        if (cnx.conectar("localhost", "nutrivida", "root", "") == 0) {
+            JOptionPane.showMessageDialog(this, "Sin conexión a la base de datos");
+        }
+
+        cargarCombos();
+        cargarTabla("");
+
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            configurarModoPaciente();
+        } else {
+            nuevoRegistro();
+            if (rolUsuario.equalsIgnoreCase("Nutriólogo") || rolUsuario.equalsIgnoreCase("Nutriologo")) {
+                seleccionarEnCombo(cmbNutriologo, idSesion);
+            }
+        }
+    }
+    
+    public void configurarModoPaciente() {
+        lblTitulo.setText("Mi plan");
+        lblSubtitulo.setText("Consulta tu plan alimenticio y los alimentos asignados");
+        btnNuevo.setEnabled(false);
+        btnGuardar.setEnabled(false);
+        btnActualizar.setEnabled(false);
+        btnEliminar.setEnabled(false);
+        btnLimpiar.setEnabled(false);
+        btnAgregarAlimento.setEnabled(false);
+        btnQuitarAlimento.setEnabled(false);
+
+        cmbPaciente.setEnabled(false);
+        cmbNutriologo.setEnabled(false);
+        cmbObjetivo.setEnabled(false);
+        txtCalorias.setEnabled(false);
+        txtFechaInicio.setEnabled(false);
+        txtFechaFin.setEnabled(false);
+
+        cmbTiempoComida.setEnabled(false);
+        cmbAlimento.setEnabled(false);
+        txtPorcion.setEnabled(false);
+
+        txtBuscar.setEnabled(false);
+        btnBuscar.setEnabled(false);
+
+        seleccionarEnCombo(cmbPaciente, idSesion);
+
+        // Carga automáticamente el plan asignado al paciente si existe
+        if (tblTabla.getRowCount() > 0) {
+            tblTabla.setRowSelectionInterval(0, 0);
+            seleccionarFila();
+        }
+    }
+
+    public Connection conectarBD() throws Exception {
+        String url = "jdbc:mysql://localhost:3306/nutrivida?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+        return DriverManager.getConnection(url, "root", "");
+    }
+
+    // Llena los combos usando ItemCombo sin modificar el Design
+    public void cargarCombos() {
+        try {
+            Connection cn = conectarBD();
+
+            // 1. Pacientes
+            DefaultComboBoxModel modeloPac = new DefaultComboBoxModel();
+            PreparedStatement psPac = cn.prepareStatement(
+                    "SELECT id_paciente, CONCAT(nombre, ' ', ap_paterno, ' ', IFNULL(ap_materno, '')) AS nom FROM pacientes ORDER BY nombre");
+            ResultSet rsPac = psPac.executeQuery();
+            while (rsPac.next()) {
+                modeloPac.addElement(new ItemCombo(rsPac.getString("id_paciente"), rsPac.getString("nom").trim()));
+            }
+            cmbPaciente.setModel(modeloPac);
+            rsPac.close();
+            psPac.close();
+
+            // 2. Nutriólogos activos
+            DefaultComboBoxModel modeloNut = new DefaultComboBoxModel();
+            PreparedStatement psNut = cn.prepareStatement(
+                    "SELECT id_usuario, CONCAT(nombre, ' ', apellidos) AS nom FROM usuarios WHERE id_rol = 'NUT-02' AND estado = 'Activo' ORDER BY nombre");
+            ResultSet rsNut = psNut.executeQuery();
+            while (rsNut.next()) {
+                modeloNut.addElement(new ItemCombo(rsNut.getString("id_usuario"), rsNut.getString("nom").trim()));
+            }
+            cmbNutriologo.setModel(modeloNut);
+            rsNut.close();
+            psNut.close();
+
+            // 3. Alimentos
+            DefaultComboBoxModel modeloAli = new DefaultComboBoxModel();
+            PreparedStatement psAli = cn.prepareStatement(
+                    "SELECT id_alimento, CONCAT(nombre, ' (', porcion_g, 'g)') AS nom FROM alimentos ORDER BY nombre");
+            ResultSet rsAli = psAli.executeQuery();
+            while (rsAli.next()) {
+                modeloAli.addElement(new ItemCombo(rsAli.getString("id_alimento"), rsAli.getString("nom")));
+            }
+            cmbAlimento.setModel(modeloAli);
+            rsAli.close();
+            psAli.close();
+
+            // 4. Objetivos reales de la base de datos
+            DefaultComboBoxModel modeloObj = new DefaultComboBoxModel();
+            modeloObj.addElement("Pérdida de peso");
+            modeloObj.addElement("Mantenimiento de peso");
+            modeloObj.addElement("Aumento de masa muscular");
+            modeloObj.addElement("Control de glucosa");
+            modeloObj.addElement("Control de hipertensión");
+            modeloObj.addElement("Reducción de colesterol");
+            modeloObj.addElement("Alimentación vegetariana");
+            cmbObjetivo.setModel(modeloObj);
+
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar listas: " + e.getMessage());
+        }
+    }
+
+    public void seleccionarEnCombo(javax.swing.JComboBox combo, String idBuscado) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            Object obj = combo.getItemAt(i);
+            if (obj instanceof ItemCombo) {
+                ItemCombo item = (ItemCombo) obj;
+                if (item.getId().equals(idBuscado)) {
+                    combo.setSelectedIndex(i);
+                    return;
+                }
+            }
+        }
+    }
+
+    // Genera el siguiente ID automático (ej. PLN-021)
+    public void generarSiguienteIdPlan() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_plan, 5) AS UNSIGNED)), 0) FROM planes_alimenticios");
+        int num = 1;
+        if (!maxStr.equals("")) {
+            num = Integer.parseInt(maxStr) + 1;
+        }
+        String texto = "" + num;
+        while (texto.length() < 3) {
+            texto = "0" + texto;
+        }
+        txtIdPlan.setText("PLN-" + texto);
+    }
+
+    // Genera el siguiente ID para detalle_plan (ej. DET-365)
+    public String generarSiguienteIdDetalle() {
+        String maxStr = cnx.obtenerDato("SELECT IFNULL(MAX(CAST(SUBSTRING(id_detalle, 5) AS UNSIGNED)), 0) FROM detalle_plan");
+        int num = 1;
+        if (!maxStr.equals("")) {
+            num = Integer.parseInt(maxStr) + 1;
+        }
+        String texto = "" + num;
+        while (texto.length() < 3) {
+            texto = "0" + texto;
+        }
+        return "DET-" + texto;
+    }
+
+    // Llena la tabla maestra de planes alimenticios
+    public void cargarTabla(String buscar) {
+        String sql = "SELECT pl.id_plan AS ID, "
+                + "CONCAT(p.nombre, ' ', p.ap_paterno) AS Paciente, "
+                + "CONCAT(u.nombre, ' ', u.apellidos) AS Nutriólogo, "
+                + "pl.objetivo AS Objetivo, "
+                + "pl.calorias_diarias AS Kcal, "
+                + "pl.fecha_inicio AS Inicio, "
+                + "IFNULL(pl.fecha_fin, 'Vigente') AS Fin "
+                + "FROM planes_alimenticios pl, pacientes p, usuarios u "
+                + "WHERE pl.id_paciente = p.id_paciente "
+                + "AND pl.id_nutriologo = u.id_usuario ";
+
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            sql = sql + "AND pl.id_paciente = '" + idSesion + "' ";
+        }
+
+        if (!buscar.equals("")) {
+            sql = sql + "AND (CONCAT(p.nombre, ' ', p.ap_paterno) LIKE '%" + buscar + "%' "
+                    + "OR pl.id_plan LIKE '%" + buscar + "%' "
+                    + "OR pl.objetivo LIKE '%" + buscar + "%') ";
+        }
+
+        sql = sql + "ORDER BY pl.id_plan DESC";
+        cnx.entablar(sql, tblTabla, 10, 22, 20, 20, 8, 10, 10);
+    }
+
+    // Llena la tabla detalle usando la vista plan_detalle y calcula el total usando totales_plan
+    public void cargarDetallePlan(String idPlan) {
+        String sql = "SELECT tiempo_comida AS Tiempo, "
+                + "alimento AS Alimento, "
+                + "porcion_g AS 'Porción (g)', "
+                + "calorias AS Kcal "
+                + "FROM plan_detalle "
+                + "WHERE id_plan = '" + idPlan + "' "
+                + "ORDER BY FIELD(tiempo_comida, 'Desayuno', 'Colación matutina', 'Comida', 'Colación vespertina', 'Cena')";
+
+        cnx.entablar(sql, tblDetalle, 26, 42, 16, 16);
+        calcularTotalCalorias(idPlan);
+    }
+
+    // Calcula dinámicamente las calorías del plan usando la vista totales_plan
+    public void calcularTotalCalorias(String idPlan) {
+        String totalKcal = cnx.obtenerDato("SELECT calorias_plan FROM totales_plan WHERE id_plan = '" + idPlan + "'");
+        String metaKcal = cnx.obtenerDato("SELECT calorias_meta FROM totales_plan WHERE id_plan = '" + idPlan + "'");
+
+        if (totalKcal.equals("")) {
+            lblTotalKcal.setText("Total: 0 kcal");
+        } else {
+            lblTotalKcal.setText("Total: " + totalKcal + " / " + metaKcal + " kcal");
+        }
+    }
+
+    public void seleccionarFila() {
+        int fila = tblTabla.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+
+        String idPlan = tblTabla.getValueAt(fila, 0).toString();
+        try {
+            Connection cn = conectarBD();
+            String sql = "SELECT * FROM planes_alimenticios WHERE id_plan = ?";
+            if (rolUsuario.equalsIgnoreCase("Paciente")) {
+                sql = "SELECT * FROM planes_alimenticios WHERE id_plan = ? AND id_paciente = ?";
+            }
+
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, idPlan);
+            if (rolUsuario.equalsIgnoreCase("Paciente")) {
+                ps.setString(2, idSesion);
+            }
+
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                txtIdPlan.setText(rs.getString("id_plan"));
+                seleccionarEnCombo(cmbPaciente, rs.getString("id_paciente"));
+                seleccionarEnCombo(cmbNutriologo, rs.getString("id_nutriologo"));
+                cmbObjetivo.setSelectedItem(rs.getString("objetivo"));
+                txtCalorias.setText(rs.getString("calorias_diarias"));
+                txtFechaInicio.setText(rs.getString("fecha_inicio"));
+
+                String fechaFin = rs.getString("fecha_fin");
+                if (fechaFin == null) {
+                    txtFechaFin.setText("");
+                } else {
+                    txtFechaFin.setText(fechaFin);
+                }
+
+                cargarDetallePlan(idPlan);
+            }
+            rs.close();
+            ps.close();
+            cn.close();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al cargar plan: " + e.getMessage());
+        }
+    }
+
+    public void nuevoRegistro() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            return;
+        }
+        limpiarCampos();
+        generarSiguienteIdPlan();
+        txtFechaInicio.setText(LocalDate.now().toString());
+        txtCalorias.setText("1500");
+        txtCalorias.requestFocus();
+    }
+
+    public void limpiarCampos() {
+        txtIdPlan.setText("");
+        if (cmbPaciente.getItemCount() > 0) {
+            cmbPaciente.setSelectedIndex(0);
+        }
+        if (cmbNutriologo.getItemCount() > 0) {
+            cmbNutriologo.setSelectedIndex(0);
+        }
+        cmbObjetivo.setSelectedIndex(0);
+        txtCalorias.setText("");
+        txtFechaInicio.setText("");
+        txtFechaFin.setText("");
+        txtPorcion.setText("");
+        lblTotalKcal.setText("Total: 0 kcal");
+        tblTabla.clearSelection();
+
+        // Limpia la tabla detalle
+        cnx.entablar("SELECT tiempo_comida AS Tiempo, alimento AS Alimento, porcion_g AS 'Porción (g)', calorias AS Kcal FROM plan_detalle WHERE 1=0",
+                tblDetalle, 26, 42, 16, 16);
+    }
+
+    public boolean validarCamposPlan() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para crear o modificar planes.");
+            return false;
+        }
+        if (txtIdPlan.getText().trim().equals("") || txtCalorias.getText().trim().equals("") || txtFechaInicio.getText().trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Captura las calorías diarias y la fecha de inicio (aaaa-mm-dd).");
+            return false;
+        }
+        if (cmbPaciente.getSelectedItem() == null || cmbNutriologo.getSelectedItem() == null) {
+            JOptionPane.showMessageDialog(this, "Selecciona un paciente y un nutriólogo.");
+            return false;
+        }
+        return true;
+    }
+
+    public void guardarPlan() {
+        if (!validarCamposPlan()) {
+            return;
+        }
+
+        String idPlan = txtIdPlan.getText().trim();
+        ItemCombo pac = (ItemCombo) cmbPaciente.getSelectedItem();
+        ItemCombo nut = (ItemCombo) cmbNutriologo.getSelectedItem();
+        String objetivo = cmbObjetivo.getSelectedItem().toString();
+        int calorias = Integer.parseInt(txtCalorias.getText().trim());
+        String fechaInicio = txtFechaInicio.getText().trim();
+        String fechaFin = txtFechaFin.getText().trim();
+
+        String sql = "INSERT INTO planes_alimenticios (id_plan, id_paciente, id_nutriologo, objetivo, calorias_diarias, fecha_inicio, fecha_fin) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, idPlan);
+            ps.setString(2, pac.getId());
+            ps.setString(3, nut.getId());
+            ps.setString(4, objetivo);
+            ps.setInt(5, calorias);
+            ps.setString(6, fechaInicio);
+
+            if (fechaFin.equals("")) {
+                ps.setObject(7, null);
+            } else {
+                ps.setString(7, fechaFin);
+            }
+
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Plan registrado correctamente. Ahora puedes agregar alimentos en el panel derecho.");
+            cargarTabla("");
+            cargarDetallePlan(idPlan);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al guardar plan: " + e.getMessage());
+        }
+    }
+
+    public void actualizarPlan() {
+        if (!validarCamposPlan()) {
+            return;
+        }
+
+        String idPlan = txtIdPlan.getText().trim();
+        String existe = cnx.obtenerDato("SELECT COUNT(*) FROM planes_alimenticios WHERE id_plan = '" + idPlan + "'");
+        if (existe.equals("0") || existe.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un plan existente de la tabla.");
+            return;
+        }
+
+        ItemCombo pac = (ItemCombo) cmbPaciente.getSelectedItem();
+        ItemCombo nut = (ItemCombo) cmbNutriologo.getSelectedItem();
+        String objetivo = cmbObjetivo.getSelectedItem().toString();
+        int calorias = Integer.parseInt(txtCalorias.getText().trim());
+        String fechaInicio = txtFechaInicio.getText().trim();
+        String fechaFin = txtFechaFin.getText().trim();
+
+        String sql = "UPDATE planes_alimenticios SET id_paciente=?, id_nutriologo=?, objetivo=?, "
+                + "calorias_diarias=?, fecha_inicio=?, fecha_fin=? WHERE id_plan=?";
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(sql);
+            ps.setString(1, pac.getId());
+            ps.setString(2, nut.getId());
+            ps.setString(3, objetivo);
+            ps.setInt(4, calorias);
+            ps.setString(5, fechaInicio);
+
+            if (fechaFin.equals("")) {
+                ps.setObject(6, null);
+            } else {
+                ps.setString(6, fechaFin);
+            }
+
+            ps.setString(7, idPlan);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Plan actualizado correctamente.");
+            cargarTabla("");
+            calcularTotalCalorias(idPlan);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al actualizar plan: " + e.getMessage());
+        }
+    }
+
+    public void eliminarPlan() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para eliminar planes.");
+            return;
+        }
+
+        String idPlan = txtIdPlan.getText().trim();
+        String existe = cnx.obtenerDato("SELECT COUNT(*) FROM planes_alimenticios WHERE id_plan = '" + idPlan + "'");
+        if (existe.equals("0") || existe.equals("")) {
+            JOptionPane.showMessageDialog(this, "Selecciona primero un plan de la tabla.");
+            return;
+        }
+
+        int resp = JOptionPane.showConfirmDialog(this, "¿Deseas eliminar el plan " + idPlan + " y todos sus alimentos?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (resp != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement("DELETE FROM planes_alimenticios WHERE id_plan = ?");
+            ps.setString(1, idPlan);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, "Plan eliminado correctamente.");
+            cargarTabla("");
+            nuevoRegistro();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al eliminar plan: " + e.getMessage());
+        }
+    }
+
+    // Agrega un alimento al plan usando el procedimiento almacenado agregar_alimento_plan
+    public void agregarAlimento() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para modificar el plan.");
+            return;
+        }
+
+        String idPlan = txtIdPlan.getText().trim();
+        String existePlan = cnx.obtenerDato("SELECT COUNT(*) FROM planes_alimenticios WHERE id_plan = '" + idPlan + "'");
+        if (existePlan.equals("0") || existePlan.equals("")) {
+            JOptionPane.showMessageDialog(this, "Primero guarda el plan (botón Guardar) o selecciona uno de la tabla antes de agregar alimentos.");
+            return;
+        }
+
+        if (txtPorcion.getText().trim().equals("")) {
+            JOptionPane.showMessageDialog(this, "Escribe la porción en gramos.");
+            return;
+        }
+
+        String idDetalle = generarSiguienteIdDetalle();
+        String tiempo = cmbTiempoComida.getSelectedItem().toString();
+        ItemCombo ali = (ItemCombo) cmbAlimento.getSelectedItem();
+
+        try {
+            float porcion = Float.parseFloat(txtPorcion.getText().trim());
+            if (porcion <= 0) {
+                JOptionPane.showMessageDialog(this, "La porción debe ser mayor a cero.");
+                return;
+            }
+
+            Connection cn = conectarBD();
+            CallableStatement cs = cn.prepareCall("{CALL agregar_alimento_plan(?, ?, ?, ?, ?, ?, ?)}");
+            cs.setString(1, idDetalle);
+            cs.setString(2, idPlan);
+            cs.setString(3, tiempo);
+            cs.setString(4, ali.getId());
+            cs.setFloat(5, porcion);
+            cs.registerOutParameter(6, java.sql.Types.INTEGER);
+            cs.registerOutParameter(7, java.sql.Types.VARCHAR);
+            cs.execute();
+
+            String mensaje = cs.getString(7);
+            cs.close();
+            cn.close();
+
+            JOptionPane.showMessageDialog(this, mensaje);
+            txtPorcion.setText("");
+            cargarDetallePlan(idPlan);
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "La porción debe ser un número válido (ej. 100).");
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al agregar alimento: " + e.getMessage());
+        }
+    }
+
+    // Quita el alimento seleccionado de la tabla detalle_plan
+    public void quitarAlimento() {
+        if (rolUsuario.equalsIgnoreCase("Paciente")) {
+            JOptionPane.showMessageDialog(this, "No tienes permisos para modificar el plan.");
+            return;
+        }
+
+        String idPlan = txtIdPlan.getText().trim();
+        int fila = tblDetalle.getSelectedRow();
+        if (idPlan.equals("") || fila == -1) {
+            JOptionPane.showMessageDialog(this, "Selecciona un alimento de la tabla de detalle para quitarlo.");
+            return;
+        }
+
+        String tiempo = tblDetalle.getValueAt(fila, 0).toString();
+        String nombreAlimento = tblDetalle.getValueAt(fila, 1).toString();
+        String idAlimento = cnx.obtenerDato("SELECT id_alimento FROM alimentos WHERE nombre = '" + nombreAlimento + "'");
+
+        try {
+            Connection cn = conectarBD();
+            PreparedStatement ps = cn.prepareStatement(
+                    "DELETE FROM detalle_plan WHERE id_plan = ? AND tiempo_comida = ? AND id_alimento = ?");
+            ps.setString(1, idPlan);
+            ps.setString(2, tiempo);
+            ps.setString(3, idAlimento);
+            ps.executeUpdate();
+            ps.close();
+            cn.close();
+
+            cargarDetallePlan(idPlan);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al quitar alimento: " + e.getMessage());
+        }
     }
 
     /**
@@ -224,6 +755,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnAgregarAlimento.setText("+");
         btnAgregarAlimento.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnAgregarAlimento.setFocusPainted(false);
+        btnAgregarAlimento.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnAgregarAlimentoActionPerformed(evt);
+            }
+        });
         pnlDetalle.add(btnAgregarAlimento);
         btnAgregarAlimento.setBounds(428, 57, 52, 30);
 
@@ -249,6 +785,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnQuitarAlimento.setText("Quitar alimento");
         btnQuitarAlimento.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnQuitarAlimento.setFocusPainted(false);
+        btnQuitarAlimento.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnQuitarAlimentoActionPerformed(evt);
+            }
+        });
         pnlDetalle.add(btnQuitarAlimento);
         btnQuitarAlimento.setBounds(20, 235, 150, 32);
 
@@ -268,6 +809,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnNuevo.setText("Nuevo");
         btnNuevo.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnNuevo.setFocusPainted(false);
+        btnNuevo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnNuevoActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnNuevo);
         btnNuevo.setBounds(20, 385, 110, 36);
 
@@ -277,6 +823,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnGuardar.setText("Guardar");
         btnGuardar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnGuardar.setFocusPainted(false);
+        btnGuardar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnGuardarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnGuardar);
         btnGuardar.setBounds(138, 385, 110, 36);
 
@@ -286,6 +837,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnActualizar.setText("Actualizar");
         btnActualizar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnActualizar.setFocusPainted(false);
+        btnActualizar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnActualizarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnActualizar);
         btnActualizar.setBounds(256, 385, 110, 36);
 
@@ -295,6 +851,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnEliminar.setText("Eliminar");
         btnEliminar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnEliminar.setFocusPainted(false);
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnEliminar);
         btnEliminar.setBounds(374, 385, 110, 36);
 
@@ -304,6 +865,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnLimpiar.setText("Limpiar");
         btnLimpiar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnLimpiar.setFocusPainted(false);
+        btnLimpiar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnLimpiarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnLimpiar);
         btnLimpiar.setBounds(492, 385, 110, 36);
 
@@ -324,6 +890,11 @@ public class JF_Planes extends javax.swing.JFrame {
         btnBuscar.setText("Buscar");
         btnBuscar.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
         btnBuscar.setFocusPainted(false);
+        btnBuscar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnBuscarActionPerformed(evt);
+            }
+        });
         pnlFondo.add(btnBuscar);
         btnBuscar.setBounds(885, 385, 95, 36);
 
@@ -338,6 +909,11 @@ public class JF_Planes extends javax.swing.JFrame {
         ));
         tblTabla.setFillsViewportHeight(true);
         tblTabla.setRowHeight(24);
+        tblTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tblTablaMouseClicked(evt);
+            }
+        });
         scrTabla.setViewportView(tblTabla);
 
         pnlFondo.add(scrTabla);
@@ -352,6 +928,42 @@ public class JF_Planes extends javax.swing.JFrame {
     private void btnRegresarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnRegresarActionPerformed
         this.dispose();
     }//GEN-LAST:event_btnRegresarActionPerformed
+
+    private void btnAgregarAlimentoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnAgregarAlimentoActionPerformed
+        agregarAlimento();
+    }//GEN-LAST:event_btnAgregarAlimentoActionPerformed
+
+    private void btnQuitarAlimentoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnQuitarAlimentoActionPerformed
+        quitarAlimento();
+    }//GEN-LAST:event_btnQuitarAlimentoActionPerformed
+
+    private void btnNuevoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuevoActionPerformed
+        nuevoRegistro();
+    }//GEN-LAST:event_btnNuevoActionPerformed
+
+    private void btnGuardarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarActionPerformed
+        guardarPlan();
+    }//GEN-LAST:event_btnGuardarActionPerformed
+
+    private void btnActualizarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarActionPerformed
+        actualizarPlan();
+    }//GEN-LAST:event_btnActualizarActionPerformed
+
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        eliminarPlan();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnLimpiarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnLimpiarActionPerformed
+        limpiarCampos();
+    }//GEN-LAST:event_btnLimpiarActionPerformed
+
+    private void btnBuscarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnBuscarActionPerformed
+        cargarTabla(txtBuscar.getText().trim());
+    }//GEN-LAST:event_btnBuscarActionPerformed
+
+    private void tblTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblTablaMouseClicked
+        seleccionarFila();
+    }//GEN-LAST:event_tblTablaMouseClicked
 
     /**
      * @param args the command line arguments
@@ -375,7 +987,7 @@ public class JF_Planes extends javax.swing.JFrame {
         /* Create and display the form */
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                new JF_Planes().setVisible(true);
+                new JF_Planes("","").setVisible(true);
             }
         });
     }

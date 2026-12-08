@@ -150,7 +150,7 @@ public class JF_MenuPaciente extends javax.swing.JFrame {
     }//GEN-LAST:event_btnMiProgresoActionPerformed
 
     private void btnMiPlanActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnMiPlanActionPerformed
-        new JF_Planes().setVisible(true);
+        new JF_Planes("Paciente", idPaciente).setVisible(true);
     }//GEN-LAST:event_btnMiPlanActionPerformed
 
     /**
